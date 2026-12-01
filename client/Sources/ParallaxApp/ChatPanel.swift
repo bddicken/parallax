@@ -324,6 +324,8 @@ struct PlatformBadge: View {
         Group {
             if platform == .x {
                 Text("𝕏").bold()
+            } else if platform == .linkedin {
+                Text("in").bold()
             } else {
                 Image(systemName: platform.symbol)
             }

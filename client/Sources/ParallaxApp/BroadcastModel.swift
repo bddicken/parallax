@@ -25,6 +25,8 @@ final class BroadcastModel {
     var thumbnailProblem: String?
     /// Why Parallax couldn't start the X broadcast in Live Studio.
     var xGoLiveProblem: String?
+    /// Why Parallax couldn't start the LinkedIn stream in its Live Studio.
+    var linkedInProblem: String?
 
     @ObservationIgnored var onChatChanged: (() -> Void)?
     @ObservationIgnored var onStatusChanged: (() -> Void)?
@@ -39,6 +41,7 @@ final class BroadcastModel {
         return reader
     }()
     @ObservationIgnored private lazy var xLiveStudio = XLiveStudio()
+    @ObservationIgnored private lazy var linkedInLiveStudio = LinkedInLiveStudio()
 
     var featuredMessage: ChatMessage? { messages.first { $0.id == featuredMessageID } }
 
@@ -131,6 +134,48 @@ final class BroadcastModel {
         guard let problem = await xLiveStudio.endBroadcast() else { return }
         Notifications.shared.post("X broadcast didn't end", "\(problem) Click to end it in Live Studio.") { [weak self] in
             self?.showXLiveStudio()
+        }
+    }
+
+    /// Opens LinkedIn's Live Studio, where LinkedIn streams are scheduled and started.
+    func showLinkedInLiveStudio() { linkedInLiveStudio.show() }
+
+    /// Gets where to send LinkedIn's video, for `start`: LinkedIn's API
+    /// can't, so its Live Studio page schedules the stream (unless one is
+    /// coming up) and hands over its URL and key. Nil, with the problem
+    /// reported, if that failed; the rest of the broadcast can go on.
+    func prepareLinkedIn(title: String, post: String, thumbnailPath: String?, region: String, dryRun: Bool = false) async -> LinkedInIngest? {
+        linkedInProblem = nil
+        // A thumbnail that can't be read only means LinkedIn's default picture.
+        let thumbnail = await Task.detached { thumbnailPath.flatMap { try? Thumbnail.jpegData(contentsOf: URL(filePath: $0)) } }.value
+        do {
+            return try await linkedInLiveStudio.prepare(.init(title: title, post: post, thumbnail: thumbnail, region: region), dryRun: dryRun)
+        } catch {
+            reportLinkedInProblem(error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Clicks Go live in LinkedIn's Live Studio. Needs video going to
+    /// LinkedIn, so call it after `start`.
+    func goLiveOnLinkedIn(dryRun: Bool = false) async {
+        if let problem = await linkedInLiveStudio.goLive(dryRun: dryRun) { reportLinkedInProblem(problem) }
+    }
+
+    /// Flags it on the LinkedIn row and in a notification, since you may be
+    /// looking at anything but the Live Studio window.
+    func reportLinkedInProblem(_ problem: String) {
+        linkedInProblem = problem
+        Notifications.shared.post("LinkedIn didn't go live", "\(problem) Click to finish in Live Studio.") { [weak self] in
+            self?.showLinkedInLiveStudio()
+        }
+    }
+
+    /// Ends the LinkedIn stream in its Live Studio.
+    func endOnLinkedIn() async {
+        guard let problem = await linkedInLiveStudio.endLive() else { return }
+        Notifications.shared.post("LinkedIn stream didn't end", "\(problem) Click to end it in Live Studio.") { [weak self] in
+            self?.showLinkedInLiveStudio()
         }
     }
 
@@ -387,6 +432,7 @@ extension Platform {
         case .youtube: RGBAColor(red: 1, green: 0.2, blue: 0.2)
         case .x: RGBAColor(red: 0.85, green: 0.85, blue: 0.9)
         case .twitch: RGBAColor(red: 0.64, green: 0.4, blue: 1)
+        case .linkedin: RGBAColor(red: 0.25, green: 0.6, blue: 0.95)
         case .custom: RGBAColor(red: 0.5, green: 0.8, blue: 1)
         }
     }
@@ -396,6 +442,7 @@ extension Platform {
         case .youtube: "play.rectangle.fill"
         case .x: "xmark"
         case .twitch: "gamecontroller.fill"
+        case .linkedin: "briefcase.fill"
         case .custom: "antenna.radiowaves.left.and.right"
         }
     }

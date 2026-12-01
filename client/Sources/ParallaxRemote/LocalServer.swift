@@ -15,6 +15,9 @@ public struct LocalServerCredentials: Codable, Hashable, Sendable {
     public var xRTMPURL = ""
     public var xStreamKey = ""
     public var xUsername = ""
+    /// Lists LinkedIn as a destination. It has nothing to fill in: Parallax
+    /// gets each stream's URL and key from LinkedIn's Live Studio.
+    public var linkedInEnabled = false
 
     public static let secretAccount = "local-server-credentials"
 
@@ -30,6 +33,7 @@ public struct LocalServerCredentials: Codable, Hashable, Sendable {
         xRTMPURL = try text(.xRTMPURL)
         xStreamKey = try text(.xStreamKey)
         xUsername = try text(.xUsername)
+        linkedInEnabled = try c.decodeIfPresent(Bool.self, forKey: .linkedInEnabled) ?? false
     }
 
     /// Every variable is set, empty when unused, so a stray `.env` can't fill
@@ -43,6 +47,7 @@ public struct LocalServerCredentials: Codable, Hashable, Sendable {
             "X_RTMP_URL": xRTMPURL,
             "X_STREAM_KEY": xStreamKey,
             "X_USERNAME": xUsername,
+            "LINKEDIN_ENABLED": linkedInEnabled ? "1" : "",
         ].mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
@@ -67,6 +72,7 @@ public struct LocalServerCredentials: Codable, Hashable, Sendable {
             case "X_RTMP_URL": xRTMPURL = value
             case "X_STREAM_KEY": xStreamKey = value
             case "X_USERNAME": xUsername = value
+            case "LINKEDIN_ENABLED": linkedInEnabled = value != "0"
             default: break
             }
         }

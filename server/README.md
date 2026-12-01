@@ -56,6 +56,7 @@ Each platform needs some one-time setup on your account. Step-by-step guides:
 - [Twitch setup](../docs/setup/twitch.md): `TWITCH_CLIENT_ID` (and `TWITCH_CLIENT_SECRET` for Confidential apps)
 - [YouTube setup](../docs/setup/youtube.md): `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`
 - [X setup](../docs/setup/x.md): `X_RTMP_URL` and `X_STREAM_KEY` from an X Media Studio source (video only; you start and end broadcasts in Media Studio)
+- [LinkedIn setup](../docs/setup/linkedin.md): `LINKEDIN_ENABLED=1` (video only; the app schedules and starts streams in LinkedIn's Live Studio)
 
 ### Test without an account
 
@@ -94,5 +95,6 @@ Environment variables (a `.env` file works too):
 | `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | | Enables YouTube (both required) |
 | `X_RTMP_URL` / `X_STREAM_KEY` | | Enables X: a Media Studio source's server URL and stream key (both required) |
 | `X_USERNAME` | | Your X handle, so the app can open X's chat page (optional) |
+| `LINKEDIN_ENABLED` | | `1` lists LinkedIn. The app gets each stream's URL and key from LinkedIn's Live Studio and sends them with the start request |
 
 `data/state.json` holds tokens, so it's written with owner-only permissions.

@@ -653,11 +653,16 @@ public struct BroadcastSettings: Codable, Hashable, Sendable {
     /// Use the built-in fake server (generated chat) when no URL is set.
     public var useMockServer = false
     public var stream = StreamSettings()
-    /// Title for the next broadcast, where the platform asks for one (YouTube).
+    /// Title for the next broadcast, where the platform asks for one (YouTube, X, LinkedIn).
     public var title = ""
     public var privacy = BroadcastPrivacy.unlisted
-    /// Image file to use as the thumbnail, where the platform takes one (YouTube).
+    /// Image file to use as the thumbnail, where the platform takes one (YouTube, X, LinkedIn).
     public var thumbnailPath: String?
+    /// What the post announcing a LinkedIn stream says. LinkedIn requires
+    /// one, so the title stands in when this is empty.
+    public var linkedInPost = ""
+    /// Which of LinkedIn's regions takes the video (see `LinkedInSchedule.regions`).
+    public var linkedInRegion = LinkedInSchedule.regions[0].id
     /// Destinations checked last time. Nil until you pick, which means each
     /// destination's own default.
     public var destinationIDs: [String]?
@@ -676,6 +681,8 @@ public struct BroadcastSettings: Codable, Hashable, Sendable {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         privacy = try c.decodeIfPresent(BroadcastPrivacy.self, forKey: .privacy) ?? .unlisted
         thumbnailPath = try c.decodeIfPresent(String.self, forKey: .thumbnailPath)
+        linkedInPost = try c.decodeIfPresent(String.self, forKey: .linkedInPost) ?? ""
+        linkedInRegion = try c.decodeIfPresent(String.self, forKey: .linkedInRegion) ?? LinkedInSchedule.regions[0].id
         destinationIDs = try c.decodeIfPresent([String].self, forKey: .destinationIDs)
     }
 }

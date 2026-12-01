@@ -27,6 +27,7 @@ use crate::{
     config::Config,
     events::Events,
     ingest::Ingest,
+    linkedin,
     protocol::{
         Account, AccountState, Destination, IngestInfo, Platform, SendChatRequest, ServerEvent, StartBroadcastRequest,
     },
@@ -149,6 +150,17 @@ async fn all_destinations(state: &AppState) -> Vec<Destination> {
             chat_url: x::chat_url(config),
         });
     }
+    if state.config.linkedin {
+        list.push(Destination {
+            id: "linkedin".into(),
+            platform: Platform::Linkedin,
+            name: "LinkedIn".into(),
+            enabled: true,
+            rtmp_url: None,
+            stream_key: None,
+            chat_url: None,
+        });
+    }
     list.extend(state.store.get().custom_destinations);
     list
 }
@@ -164,7 +176,7 @@ async fn destinations(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 async fn put_destinations(State(state): State<Arc<AppState>>, Json(list): Json<Vec<Destination>>) -> AppResult<StatusCode> {
     let mut custom = Vec::new();
     for mut d in list.into_iter().filter(|d| d.platform == Platform::Custom) {
-        if d.id.is_empty() || d.id == "twitch" || d.id == "youtube" || d.id == "x" {
+        if d.id.is_empty() || ["twitch", "youtube", "x", "linkedin"].contains(&d.id.as_str()) {
             return Err(ApiError::bad_request("Each custom destination needs its own id."));
         }
         if !d.rtmp_url.as_deref().is_some_and(|u| u.starts_with("rtmp://") || u.starts_with("rtmps://")) {
@@ -212,6 +224,7 @@ async fn start(State(state): State<Arc<AppState>>, Json(req): Json<StartBroadcas
                 Some(config) => Ok(x::ingest_url(config)),
                 None => Err("X isn't set up on the server.".into()),
             },
+            Platform::Linkedin => linkedin::ingest_url(req.linkedin.as_ref()),
             Platform::Custom => {
                 let base = dest.rtmp_url.clone().unwrap_or_default();
                 Ok(match &dest.stream_key {

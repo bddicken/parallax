@@ -48,7 +48,8 @@ import Testing
 
     @Test func encodesStartRequestLikeTheFixture() throws {
         let request = StartBroadcastRequest(destinationIDs: ["twitch", "youtube"], title: "Building Parallax", privacy: "public",
-                                            rehearsal: true)
+                                            rehearsal: true,
+                                            linkedin: LinkedInIngest(rtmpURL: "rtmps://live.example.com:443/live", streamKey: "abc123"))
         let encoded = try JSONSerialization.jsonObject(with: WireCoding.encoder().encode(request)) as? NSDictionary
         let expected = try JSONSerialization.jsonObject(with: fixture("start-broadcast")) as? NSDictionary
         #expect(encoded == expected)

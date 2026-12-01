@@ -4,18 +4,20 @@ import Foundation
 // docs/protocol-fixtures are decoded by tests on both sides.
 
 public enum Platform: String, Codable, CaseIterable, Sendable {
-    case youtube, x, twitch, custom
+    case youtube, x, twitch, linkedin, custom
 
     public var displayName: String {
         switch self {
         case .youtube: "YouTube"
         case .x: "X"
         case .twitch: "Twitch"
+        case .linkedin: "LinkedIn"
         case .custom: "Custom RTMP"
         }
     }
 
-    public var supportsChat: Bool { self != .custom }
+    /// LinkedIn's comments aren't read yet.
+    public var supportsChat: Bool { self != .custom && self != .linkedin }
 }
 
 public struct Destination: Codable, Identifiable, Hashable, Sendable {
@@ -146,12 +148,27 @@ public struct StartBroadcastRequest: Codable, Sendable {
     /// Sends video to the server and runs its relays, but they send nowhere
     /// and no platform is asked to start a broadcast.
     public var rehearsal: Bool
+    /// Where to send LinkedIn's video, read from its Live Studio page.
+    public var linkedin: LinkedInIngest?
 
-    public init(destinationIDs: [String], title: String? = nil, privacy: String? = nil, rehearsal: Bool = false) {
+    public init(destinationIDs: [String], title: String? = nil, privacy: String? = nil, rehearsal: Bool = false,
+                linkedin: LinkedInIngest? = nil) {
         self.destinationIDs = destinationIDs
         self.title = title
         self.privacy = privacy
         self.rehearsal = rehearsal
+        self.linkedin = linkedin
+    }
+}
+
+/// A LinkedIn stream's "Stream URL" and "Stream Key". Each stream has its own.
+public struct LinkedInIngest: Codable, Hashable, Sendable {
+    public var rtmpURL: String
+    public var streamKey: String
+
+    public init(rtmpURL: String, streamKey: String) {
+        self.rtmpURL = rtmpURL
+        self.streamKey = streamKey
     }
 }
 

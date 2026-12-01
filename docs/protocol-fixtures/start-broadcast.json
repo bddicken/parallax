@@ -1,1 +1,2 @@
-{"destinationIDs": ["twitch", "youtube"], "title": "Building Parallax", "privacy": "public", "rehearsal": true}
+{"destinationIDs": ["twitch", "youtube"], "title": "Building Parallax", "privacy": "public", "rehearsal": true,
+ "linkedin": {"rtmpURL": "rtmps://live.example.com:443/live", "streamKey": "abc123"}}

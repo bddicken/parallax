@@ -12,6 +12,7 @@ pub enum Platform {
     Youtube,
     X,
     Twitch,
+    Linkedin,
     /// Any RTMP(S) target, without chat. Handy for testing.
     Custom,
 }
@@ -116,6 +117,20 @@ pub struct StartBroadcastRequest {
     /// but send nowhere, and no platform is asked to start a broadcast.
     #[serde(default)]
     pub rehearsal: bool,
+    /// Where to send LinkedIn's video. LinkedIn gives each stream its own
+    /// URL and key, which only its Live Studio page can get, so the client
+    /// reads them there and passes them along.
+    #[serde(default)]
+    pub linkedin: Option<LinkedinIngest>,
+}
+
+/// A LinkedIn stream's "Stream URL" and "Stream Key".
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct LinkedinIngest {
+    #[serde(rename = "rtmpURL")]
+    pub rtmp_url: String,
+    #[serde(rename = "streamKey")]
+    pub stream_key: String,
 }
 
 /// Who can watch, for platforms that ask (YouTube).
@@ -251,8 +266,10 @@ mod tests {
         assert_eq!(req.title.as_deref(), Some("Building Parallax"));
         assert_eq!(req.privacy, Some(Privacy::Public));
         assert!(req.rehearsal);
+        assert_eq!(req.linkedin.unwrap().stream_key, "abc123");
         let bare: StartBroadcastRequest = serde_json::from_str(r#"{"destinationIDs": ["twitch"]}"#).unwrap();
         assert_eq!(bare.privacy, None);
         assert!(!bare.rehearsal);
+        assert_eq!(bare.linkedin, None);
     }
 }
