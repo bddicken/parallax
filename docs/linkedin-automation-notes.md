@@ -1,6 +1,6 @@
 # LinkedIn Live automation notes
 
-Working notes for driving LinkedIn's pages from Parallax the way `XLiveStudio` and `XChatReader` drive X's. Everything here was seen signed in on a personal profile with LinkedIn Live access, in a Chromium browser, unless marked **(docs)** or **(unseen)**. Parallax runs WebKit, so confirm with a dry run there.
+Working notes for driving LinkedIn's pages from Parallax the way `XLiveStudio` and `XChatReader` drive X's. Everything here was seen signed in on a personal profile with LinkedIn Live access, in a Chromium browser, unless marked **(docs)** or **(unseen)**. Parallax runs WebKit; the dry runs in the log below passed there too.
 
 ## The flow
 
@@ -49,7 +49,7 @@ Filling it in by script (tried 2026-12-01; check each against the preview line "
 - **Preview card:** once the form has registered them, it shows the post text, "Live tomorrow · 10:00 AM", the image, the title and the date line. Read it back to confirm before scheduling.
 - **Date:** works. Set the value with the native setter (as `XLiveStudioScript` does for the title), dispatch `input` and `change`, then a `keydown` Enter and blur. Format `12/2/2026`. The preview only updates after the Enter and blur.
 - **Time:** only quarter hours, written `04:45 PM`. The next quarter hour is accepted even when it's five minutes away (4:45 PM at 4:39 PM enabled **Schedule stream**; 4:30 PM didn't). Whether LinkedIn's server also accepts a start that soon is **(unseen)**. Setting the value alone does **not** work; the box shows the time but the preview keeps the old one. Set the value (`10:00 AM`), dispatch `input`, wait for the suggestion `li.artdeco-typeahead__result.timepicker__typeahead-result[role=option]` with the same text, and send it `mousedown`, `mouseup`, `click`.
-- **Image:** works, the same way `XLiveStudioScript` does it. Decode the base64 bytes, wrap them in a `File` (`thumbnail.jpg`, `image/jpeg`), put it in a `DataTransfer`, assign `input.files`, dispatch `input` and `change`. A 916 KB 1920×1080 JPEG went in unchanged. Afterward the file input is gone from the page, **Add an image** becomes **Change image** and **Remove**, and the preview shows the picture. Nothing is uploaded yet (no requests in the next 6 seconds), so the upload happens at **Schedule stream**.
+- **Image:** works, the same way `XLiveStudioScript` does it. Decode the base64 bytes, wrap them in a `File` (`thumbnail.jpg`, `image/jpeg`), put it in a `DataTransfer`, assign `input.files`, dispatch `input` and `change`. A 916 KB 1920×1080 JPEG went in unchanged. Afterward that file input is gone from the page, replaced by `input#video-scheduled-live__change-announcement-image-input` with a **Change image** label (a `label`, not a `button`) and a **Remove** button, and the preview shows the picture. Nothing is uploaded yet (no requests in the next 6 seconds), so the upload happens at **Schedule stream**.
 - **Gotchas:**
   - A date and time in the past disables **Schedule stream**, and the preview says "Live video cancelled".
   - If the date box already holds the value (the browser restores it after going back), setting the same value changes nothing and the form keeps its old date. Clear the box first, then set it.
@@ -115,9 +115,9 @@ Seen on a finished stream. Whether a live stream uses the same markup is **(unse
 - **Go live** becoming enabled, the preview, the **Stream health** tab, and how to end the stream.
 - The "Media Studio" in LinkedIn's help pages. A profile's stream uses the Live Studio page above instead; Media Studio may be Pages only.
 - Comments and the viewer count while live.
-- Whether attaching the image by script (as `XLiveStudioScript` does) works on the schedule form.
 
 ## Log
 
 - 2026-11-30: Read the schedule form, Manage streams, a past event page and LinkedIn's help pages. Opened and closed the profile's **Create an event** form to check for a test option. Nothing created, scheduled or posted.
 - 2026-12-01: On the schedule form, set the date and time by script for a stream on December 2 at 10:00 AM. Tried to load the thumbnail from localhost; the page's CSP refused. Then filled the whole form by script on a fresh page: title, date, time, post text and the thumbnail (bytes carried into the page in `window.name`, a workaround only this test browser needed). **Schedule stream** enabled. With the go-ahead, clicked it by script: the stream "Rewriting all software in Rust!?" is scheduled on the profile for December 2 at 10:00 AM (Arizona). Opened its row's **More** menu and closed it, clicked **Prepare to go live**, and read the stream settings page. Did not pick a region or click **Get URL**. Then ran each of `LinkedInLiveStudioScript`'s scripts on the real pages as dry runs (in Chromium, not Parallax's WebKit): finding the stream in Manage streams, picking a region on its settings page (**Get URL** turned on; not clicked), finding **Go live** (off), and filling a blank schedule form with made-up details (not scheduled).
+- 2026-12-01: Ran both dry runs in Parallax's own web view, signed in (`PARALLAX_DEBUG_LINKEDIN_DRY_RUN=1` and `=schedule`). The first found the stream from the page's embedded data, opened its settings, picked the region (**Get URL** on) and found **Go live** (off). The second filled a schedule form with made-up details and a thumbnail; **Schedule stream** turned on and wasn't clicked.

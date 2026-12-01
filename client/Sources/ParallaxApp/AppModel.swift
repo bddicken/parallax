@@ -181,14 +181,16 @@ final class AppModel {
             }
         }
         // Runs LinkedIn's Live Studio as Go Live would, short of Schedule
-        // stream, Get URL and Go live.
-        if ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_DRY_RUN"] != nil {
+        // stream, Get URL and Go live. "schedule" fills in the schedule form
+        // instead of looking for a stream that's coming up.
+        if let mode = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_DRY_RUN"] {
             let settings = profile.broadcast
             Task {
                 _ = await broadcast.prepareLinkedIn(title: settings.title.isEmpty ? "Parallax dry run" : settings.title,
                                                     post: settings.linkedInPost, thumbnailPath: settings.thumbnailPath,
-                                                    region: settings.linkedInRegion, dryRun: true)
-                await broadcast.goLiveOnLinkedIn(dryRun: true)
+                                                    region: settings.linkedInRegion,
+                                                    dryRun: mode == "schedule" ? .scheduleForm : .upcomingStream)
+                if mode != "schedule" { await broadcast.goLiveOnLinkedIn(dryRun: true) }
             }
         }
         #endif

@@ -144,7 +144,8 @@ final class BroadcastModel {
     /// can't, so its Live Studio page schedules the stream (unless one is
     /// coming up) and hands over its URL and key. Nil, with the problem
     /// reported, if that failed; the rest of the broadcast can go on.
-    func prepareLinkedIn(title: String, post: String, thumbnailPath: String?, region: String, dryRun: Bool = false) async -> LinkedInIngest? {
+    func prepareLinkedIn(title: String, post: String, thumbnailPath: String?, region: String,
+                         dryRun: LinkedInLiveStudio.DryRun? = nil) async -> LinkedInIngest? {
         linkedInProblem = nil
         // A thumbnail that can't be read only means LinkedIn's default picture.
         let thumbnail = await Task.detached { thumbnailPath.flatMap { try? Thumbnail.jpegData(contentsOf: URL(filePath: $0)) } }.value

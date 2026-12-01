@@ -31,7 +31,7 @@ The line under the window title says how it went. This adds up to half a minute 
 
 To announce a stream ahead of time, schedule it on LinkedIn yourself. Parallax uses it when you go live near its start time. LinkedIn lets a stream start from 15 minutes before its scheduled time until two hours after.
 
-If a step fails, Parallax shows a warning on the LinkedIn row and posts a notification (click it to open Live Studio and finish by hand); the other platforms go live regardless. This depends on how LinkedIn's pages are built, so it can break when LinkedIn changes them. Each step is logged (Console app, subsystem `com.bddicken.parallax`, category `linkedin-live-studio`), including what was on the page when a step failed. What's known about the pages is in [linkedin-automation-notes.md](../linkedin-automation-notes.md).
+If a step fails, Parallax shows a warning on the LinkedIn row and posts a notification (click it to open Live Studio and finish by hand); the other platforms go live regardless. This depends on how LinkedIn's pages are built, so it can break when LinkedIn changes them. Each step is logged (Console app, subsystem `com.bddicken.parallax`, category `linkedin-live-studio`), including what was on the page when a step failed. To try it without publishing anything, launch a debug build with `PARALLAX_DEBUG_LINKEDIN_DRY_RUN=1` (uses a stream coming up in the next two days, short of **Get URL** and **Go live**) or `=schedule` (fills in the schedule form, short of **Schedule stream**). What's known about the pages is in [linkedin-automation-notes.md](../linkedin-automation-notes.md).
 
 To finish, click **End Broadcast** in Parallax. It clicks **End live** on LinkedIn first, then stops the video.
 

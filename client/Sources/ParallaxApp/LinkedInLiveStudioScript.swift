@@ -106,7 +106,9 @@ enum LinkedInLiveStudioScript {
         files.items.add(new File([bytes], 'thumbnail.jpg', { type: 'image/jpeg' }));
         input.files = files.files;
         for (const name of ['input', 'change']) input.dispatchEvent(new Event(name, { bubbles: true }));
-        await waitFor('the attached image', () => button('change image'), 15);
+        // Once it's attached, the upload turns into one for changing the image.
+        await waitFor('the attached image',
+          () => document.querySelector('#video-scheduled-live__change-announcement-image-input') ?? button('remove'), 15);
         steps.push(`attached thumbnail (${bytes.length} bytes)`);
       }
 

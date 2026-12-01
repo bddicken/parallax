@@ -31,6 +31,15 @@ final class LinkedInLiveStudio: NSObject {
         let errorDescription: String?
     }
 
+    /// Ways to try `prepare` on LinkedIn's pages without publishing a
+    /// stream or making it a key.
+    enum DryRun {
+        /// Find the stream coming up in the next two days, and stop short of Get URL.
+        case upcomingStream
+        /// Fill in the schedule form, and stop short of Schedule stream.
+        case scheduleForm
+    }
+
     private var window: NSWindow?
     private var webView: WKWebView?
     private var popups: [WKWebView: NSWindow] = [:]
@@ -48,15 +57,14 @@ final class LinkedInLiveStudio: NSObject {
 
     /// Returns where to send video for your LinkedIn stream: the one coming
     /// up in the next few hours, or else one it schedules from `details`
-    /// for the next quarter hour. A `dryRun` stops short of Schedule stream
-    /// and Get URL, and returns nil.
-    func prepare(_ details: Details, dryRun: Bool = false) async throws -> LinkedInIngest? {
+    /// for the next quarter hour. A `dryRun` returns nil.
+    func prepare(_ details: Details, dryRun: DryRun? = nil) async throws -> LinkedInIngest? {
         let (_, window) = open()
         window.makeKeyAndOrderFront(nil)
         window.subtitle = "Getting your LinkedIn stream ready…"
         do {
             let ingest = try await findOrSchedule(details, dryRun: dryRun)
-            window.subtitle = dryRun ? "Dry run: everything but Schedule stream, Get URL and Go live is done."
+            window.subtitle = dryRun != nil ? "Dry run: everything but Schedule stream, Get URL and Go live is done."
                 : "Got your stream's URL and key. Go live turns on once LinkedIn has your video."
             return ingest
         } catch {
@@ -65,9 +73,9 @@ final class LinkedInLiveStudio: NSObject {
         }
     }
 
-    private func findOrSchedule(_ details: Details, dryRun: Bool) async throws -> LinkedInIngest? {
+    private func findOrSchedule(_ details: Details, dryRun: DryRun?) async throws -> LinkedInIngest? {
         // A dry run looks further ahead, to try tomorrow's stream today.
-        var id = try await findStream(titled: details.title, hoursAhead: dryRun ? 48 : 3)
+        var id = dryRun == .scheduleForm ? nil : try await findStream(titled: details.title, hoursAhead: dryRun == nil ? 3 : 48)
         if id == nil {
             guard !details.title.isEmpty else {
                 throw Failure(errorDescription: "LinkedIn needs a title for the stream. Fill in Title in the Go Live window.")
@@ -76,9 +84,9 @@ final class LinkedInLiveStudio: NSObject {
             load(Self.scheduleForm)
             try await run(LinkedInLiveStudioScript.schedule, [
                 "title": String(details.title.prefix(75)), "text": details.post.isEmpty ? details.title : details.post,
-                "thumbnail": details.thumbnail?.base64EncodedString() ?? "", "date": slot.date, "time": slot.time, "dryRun": dryRun,
+                "thumbnail": details.thumbnail?.base64EncodedString() ?? "", "date": slot.date, "time": slot.time, "dryRun": dryRun != nil,
             ])
-            if dryRun { return nil }
+            if dryRun != nil { return nil }
             // LinkedIn goes to Manage streams once it has the stream. The new
             // one can take a few reloads to show up there.
             guard await waitForPage("/video/golive/manage", seconds: 30) else {
@@ -95,9 +103,9 @@ final class LinkedInLiveStudio: NSObject {
         guard let id else { return nil }
         streamID = id
         load(Self.settings(of: id))
-        let result = try await run(LinkedInLiveStudioScript.getIngest, ["region": details.region, "dryRun": dryRun])
+        let result = try await run(LinkedInLiveStudioScript.getIngest, ["region": details.region, "dryRun": dryRun != nil])
         guard let url = result["url"] as? String, let key = result["key"] as? String, !url.isEmpty, !key.isEmpty else {
-            if dryRun { return nil }
+            if dryRun != nil { return nil }
             throw Failure(errorDescription: "LinkedIn didn't give a stream URL and key.")
         }
         return LinkedInIngest(rtmpURL: url, streamKey: key)
