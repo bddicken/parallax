@@ -204,6 +204,11 @@ struct GoLiveSheet: View {
                             }
                             .disabled(broadcast.status.live)
                             Spacer()
+                            // Shown before going live too: Parallax needs you signed in there first.
+                            if dest.platform == .linkedin, !broadcast.status.rehearsal {
+                                Button("LinkedIn Live Studio…") { broadcast.showLinkedInLiveStudio() }
+                                    .buttonStyle(.link).font(.callout)
+                            }
                             if let status = broadcast.status.destinations.first(where: { $0.destinationID == dest.id }) {
                                 if let viewers = status.viewers {
                                     Label("\(viewers)", systemImage: "eye")
@@ -223,6 +228,12 @@ struct GoLiveSheet: View {
                                 .font(.callout)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if dest.platform == .linkedin, let problem = broadcast.linkedInProblem {
+                            Label("LinkedIn didn't go live: \(problem)", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 if broadcast.destinations.isEmpty {
@@ -238,8 +249,8 @@ struct GoLiveSheet: View {
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
 
-            if isSelected(.youtube) || isSelected(.x) {
-                BroadcastOptions(youTube: isSelected(.youtube))
+            if isSelected(.youtube) || isSelected(.x) || isSelected(.linkedin) {
+                BroadcastOptions(youTube: isSelected(.youtube), linkedIn: isSelected(.linkedin))
             }
 
             if let error = broadcast.connectionError {
@@ -251,7 +262,7 @@ struct GoLiveSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Toggle("Rehearsal", isOn: broadcast.status.live ? .constant(broadcast.status.rehearsal) : $model.rehearse)
                         .disabled(broadcast.status.live)
-                    Text("Sends video to the server and runs every relay, but nothing reaches YouTube, Twitch, X, or other destinations. Record alongside to try both at once.")
+                    Text("Sends video to the server and runs every relay, but nothing reaches YouTube, Twitch, X, LinkedIn, or other destinations. Record alongside to try both at once.")
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if model.profile.broadcast.serverMode == .local {
@@ -296,6 +307,7 @@ struct GoLiveSheet: View {
 private struct BroadcastOptions: View {
     @Environment(AppModel.self) private var model
     let youTube: Bool
+    let linkedIn: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -318,6 +330,27 @@ private struct BroadcastOptions: View {
                     .labelsHidden()
                     .fixedSize()
                     .disabled(live)
+                }
+            }
+            if linkedIn {
+                GridRow(alignment: .top) {
+                    Text("LinkedIn post")
+                    TextField("LinkedIn post", text: $model.profile.broadcast.linkedInPost,
+                              prompt: Text("What the post announcing the stream says"), axis: .vertical)
+                        .lineLimit(2...6)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .disabled(live)
+                }
+                GridRow {
+                    Text("LinkedIn region")
+                    Picker("LinkedIn region", selection: $model.profile.broadcast.linkedInRegion) {
+                        ForEach(LinkedInSchedule.regions, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(live)
+                    .help("Where LinkedIn takes your video. Pick the one nearest the server.")
                 }
             }
             GridRow {

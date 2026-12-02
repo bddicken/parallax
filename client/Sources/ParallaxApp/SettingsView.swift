@@ -389,6 +389,7 @@ private struct LocalServerPlatformsSection: View {
             TextField("X server URL", text: $draft.xRTMPURL, prompt: Text("rtmps://…"))
             SecureField("X stream key", text: $draft.xStreamKey)
             TextField("X username", text: $draft.xUsername, prompt: Text("Optional, for chat"))
+            Toggle("LinkedIn", isOn: $draft.linkedInEnabled)
         } header: {
             Text("Platforms")
         } footer: {
@@ -398,6 +399,7 @@ private struct LocalServerPlatformsSection: View {
                     Link("Twitch", destination: Self.guide("twitch"))
                     Link("YouTube", destination: Self.guide("youtube"))
                     Link("X", destination: Self.guide("x"))
+                    Link("LinkedIn", destination: Self.guide("linkedin"))
                 }
                 Text("Kept on this Mac, readable only by you. Fill in only the platforms you use.")
             }

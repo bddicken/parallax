@@ -180,6 +180,23 @@ final class AppModel {
                 if mode == "fail" { broadcast.reportXGoLiveProblem("Test failure from the dry run.") }
             }
         }
+        // Reads the comments on a LinkedIn stream's event page.
+        if BroadcastModel.debugLinkedInChatPage != nil {
+            broadcast.showDebugLinkedInChat()
+        }
+        // Runs LinkedIn's Live Studio as Go Live would, short of Schedule
+        // stream, Get URL and Go live. "schedule" fills in the schedule form
+        // instead of looking for a stream that's coming up.
+        if let mode = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_DRY_RUN"] {
+            let settings = profile.broadcast
+            Task {
+                _ = await broadcast.prepareLinkedIn(title: settings.title.isEmpty ? "Parallax dry run" : settings.title,
+                                                    post: settings.linkedInPost, thumbnailPath: settings.thumbnailPath,
+                                                    region: settings.linkedInRegion,
+                                                    dryRun: mode == "schedule" ? .scheduleForm : .upcomingStream)
+                if mode != "schedule" { await broadcast.goLiveOnLinkedIn(dryRun: true) }
+            }
+        }
         #endif
     }
 
@@ -729,10 +746,18 @@ final class AppModel {
             guard await startUplink() else { return }
         }
         let settings = profile.broadcast
-        let request = StartBroadcastRequest(destinationIDs: destinationIDs,
+        var request = StartBroadcastRequest(destinationIDs: destinationIDs,
                                             title: settings.title.trimmingCharacters(in: .whitespaces),
                                             privacy: settings.privacy.rawValue,
                                             rehearsal: rehearse && broadcast.service.mode == .server)
+        // LinkedIn's API can't start a stream either, and its Live Studio
+        // page has to hand over a URL and key before the server can send.
+        // Without them the server reports LinkedIn as failed and carries on.
+        let onLinkedIn = broadcast.service.mode == .server && !rehearse && broadcast.includes(.linkedin, in: destinationIDs)
+        if onLinkedIn {
+            request.linkedin = await broadcast.prepareLinkedIn(title: request.title ?? "", post: settings.linkedInPost,
+                                                               thumbnailPath: settings.thumbnailPath, region: settings.linkedInRegion)
+        }
         broadcast.thumbnailProblem = nil
         guard await broadcast.start(request) else {
             stopUplink()
@@ -743,6 +768,9 @@ final class AppModel {
             let title = request.title ?? ""
             Task { await broadcast.goLiveOnX(title: title, thumbnailPath: settings.thumbnailPath) }
         }
+        if request.linkedin != nil {
+            Task { await broadcast.goLiveOnLinkedIn() }
+        }
         if let path = settings.thumbnailPath, broadcast.includes(.youtube, in: destinationIDs) {
             await broadcast.setThumbnail(contentsOf: URL(filePath: path))
         }
@@ -750,6 +778,9 @@ final class AppModel {
 
     func endBroadcast() async {
         broadcast.xGoLiveProblem = nil
+        broadcast.linkedInProblem = nil
+        // Before the video stops: LinkedIn shows viewers a bad connection otherwise.
+        if broadcast.service.mode == .server, broadcast.isLive(on: .linkedin) { await broadcast.endOnLinkedIn() }
         // Alongside stopping the server, so other platforms end right away.
         let endingOnX = broadcast.service.mode == .server && broadcast.isLive(on: .x)
             ? Task { await broadcast.endOnX() } : nil

@@ -150,6 +150,9 @@ private struct PopOutChatMenu: View {
             if broadcast.xChatPage != nil {
                 Button("Read X Chat in Parallax…", action: broadcast.showXChat)
             }
+            if broadcast.linkedInChatPage != nil {
+                Button("Read LinkedIn Chat in Parallax…", action: broadcast.showLinkedInChat)
+            }
             Section("Open Chats In") {
                 ForEach(BrowserWindows.browsers()) { browser in
                     Button {
@@ -168,10 +171,10 @@ private struct PopOutChatMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(broadcast.chatPages.isEmpty && broadcast.xChatPage == nil)
+        .disabled(broadcast.chatPages.isEmpty && broadcast.xChatPage == nil && broadcast.linkedInChatPage == nil)
         .help(broadcast.chatPages.isEmpty
               ? "Pop out each platform's chat in your browser. Twitch works once connected, YouTube once you go live there, and X once the server has X_USERNAME."
-              : "Pop out each platform's chat in a browser you pick, or read X chat in Parallax.")
+              : "Pop out each platform's chat in a browser you pick, or read X or LinkedIn chat in Parallax.")
     }
 }
 
@@ -324,6 +327,8 @@ struct PlatformBadge: View {
         Group {
             if platform == .x {
                 Text("𝕏").bold()
+            } else if platform == .linkedin {
+                Text("in").bold()
             } else {
                 Image(systemName: platform.symbol)
             }
