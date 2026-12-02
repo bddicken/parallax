@@ -21,6 +21,9 @@ final class XLiveStudio: NSObject {
     private var pendingLoad: WKNavigation?
     /// When Live Studio was last loaded for a script that hasn't run yet.
     private var preparedAt: ContinuousClock.Instant?
+    /// The page of the broadcast Go Live started (studio.x.com/live/<id>),
+    /// which is where it's ended.
+    private var livePage: URL?
 
     /// Shows the window, loading Live Studio unless it's already open.
     func show() {
@@ -52,17 +55,18 @@ final class XLiveStudio: NSObject {
         // Use the page `prepare` loaded, if it's still as it came up.
         let prepared = preparedAt.map { $0.duration(to: .now) < .seconds(60) } ?? false
         preparedAt = nil
+        livePage = nil
         let arguments: [String: Any] = ["title": title, "thumbnail": thumbnail?.base64EncodedString() ?? "", "dryRun": dryRun]
         if !prepared { loadHome(webView) }
-        var (problem, clickedAnything) = await run(XLiveStudioScript.goLive, arguments, in: webView)
+        var (problem, clickedAnything, _) = await run(XLiveStudioScript.goLive, arguments, in: webView)
         // Live Studio sometimes comes up blank. Nothing was clicked, so it's
         // safe to reload and start over once.
         if problem != nil, !clickedAnything, isOnLiveStudio(webView) {
-            log.info("nothing clicked; reloading Live Studio and trying again")
+            log.notice("nothing clicked; reloading Live Studio and trying again")
             loadHome(webView)
-            (problem, _) = await run(XLiveStudioScript.goLive, arguments, in: webView)
+            (problem, _, _) = await run(XLiveStudioScript.goLive, arguments, in: webView)
         }
-        log.info("\(dryRun ? "dry run" : "go live", privacy: .public) at \(webView.url?.absoluteString ?? "-", privacy: .public): \(problem ?? "ok", privacy: .public)")
+        log.notice("\(dryRun ? "dry run" : "go live", privacy: .public) at \(webView.url?.absoluteString ?? "-", privacy: .public): \(problem ?? "ok", privacy: .public)")
         if !isOnLiveStudio(webView) {
             window.subtitle = "Sign in to X here, then start your broadcast from Live Studio."
             return "You're not signed in to X in the X Live Studio window."
@@ -73,10 +77,18 @@ final class XLiveStudio: NSObject {
             window.subtitle = "Dry run: everything but Go Live is done."
         } else {
             window.subtitle = ["Clicked Go Live.", thumbnailProblem].compactMap(\.self).joined(separator: " ")
+            Task { [weak self, weak webView] in
+                // X moves the window to the new broadcast's own page.
+                for _ in 0..<300 where self?.livePage == nil {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    self?.livePage = webView.flatMap { self?.broadcastPage($0) }
+                }
+                log.notice("live at \(self?.livePage?.absoluteString ?? "no page of its own", privacy: .public)")
+            }
             Task { [weak webView] in
                 try? await Task.sleep(for: .seconds(15))
                 let requests = try? await webView?.callAsyncJavaScript(XLiveStudioScript.requestsSinceGoLive, contentWorld: .page)
-                for request in requests as? [String] ?? [] { log.info("after Go Live: \(request, privacy: .public)") }
+                for request in requests as? [String] ?? [] { log.notice("after Go Live: \(request, privacy: .public)") }
             }
         }
         return nil
@@ -84,23 +96,47 @@ final class XLiveStudio: NSObject {
 
     /// Ends the X broadcast in Live Studio, showing how it went under the
     /// window title. Returns what went wrong, if anything.
-    func endBroadcast() async -> String? {
+    ///
+    /// The window may have been anywhere since Go Live, so this goes to the
+    /// broadcast's own page instead of counting on it. A `dryRun` goes
+    /// there and finds End livestream without clicking it.
+    func endBroadcast(dryRun: Bool = false) async -> String? {
         let webView = webView ?? makeWebView()
         let window = window ?? makeWindow(webView)
         window.makeKeyAndOrderFront(nil)
         window.subtitle = "Ending your X broadcast…"
         preparedAt = nil
-        var problem: String?, clickedAnything = false
-        // The End button is likely where Go Live left the page. If it isn't
-        // there, it's safe to load Live Studio afresh and look again.
-        if isOnLiveStudio(webView) {
-            (problem, clickedAnything) = await run(XLiveStudioScript.endBroadcast, ["seconds": 3], in: webView)
+        var problem: String? = "Couldn't find the End livestream button in Live Studio."
+        // False once an attempt clicked something or got through: nothing more to try.
+        var looking = true
+        func tryEnd(seconds: Int) async {
+            let (result, clickedAnything, _) = await run(XLiveStudioScript.endBroadcast, ["seconds": seconds, "dryRun": dryRun], in: webView)
+            problem = result
+            // A dry run's only step is finding the button.
+            looking = result != nil && !clickedAnything
         }
-        if !isOnLiveStudio(webView) || (problem != nil && !clickedAnything) {
+        // End livestream is on the broadcast's own page.
+        if let page = broadcastPage(webView), livePage == nil || page.path() == livePage?.path() {
+            await tryEnd(seconds: 5)
+        }
+        if looking, let livePage {
+            pendingLoad = webView.load(URLRequest(url: livePage))
+            await tryEnd(seconds: 15)
+        }
+        // Not there either, or Parallax has restarted since Go Live: find
+        // the broadcast under Live Now in Live Studio's list.
+        if looking {
             loadHome(webView)
-            (problem, _) = await run(XLiveStudioScript.endBroadcast, ["seconds": 20], in: webView)
+            let found = await run(XLiveStudioScript.findBroadcast, ["section": "live now", "seconds": 20], in: webView)
+            if let page = (found.result["href"] as? String).flatMap(URL.init(string:)), page.host() == Self.home.host() {
+                pendingLoad = webView.load(URLRequest(url: page))
+                await tryEnd(seconds: 15)
+            } else if found.problem == nil {
+                problem = "Live Studio shows no livestream as live. X may have ended it already."
+            }
         }
-        log.info("end at \(webView.url?.absoluteString ?? "-", privacy: .public): \(problem ?? "ok", privacy: .public)")
+        if problem == nil, !dryRun { livePage = nil }
+        log.notice("end at \(webView.url?.absoluteString ?? "-", privacy: .public): \(problem ?? "ok", privacy: .public)")
         if !isOnLiveStudio(webView) {
             window.subtitle = "Sign in to X here, then end your broadcast from Live Studio."
             return "You're not signed in to X in the X Live Studio window."
@@ -108,8 +144,30 @@ final class XLiveStudio: NSObject {
             window.subtitle = "\(problem) End it here by hand."
             return problem
         }
-        window.subtitle = "Ended your X broadcast."
+        window.subtitle = dryRun ? "Dry run: found End livestream." : "Ended your X broadcast."
         return nil
+    }
+
+    #if DEBUG
+    /// Logs what's on a Live Studio page, to map one that isn't automated yet.
+    func inspect(_ url: URL) async {
+        let webView = webView ?? makeWebView()
+        (window ?? makeWindow(webView)).makeKeyAndOrderFront(nil)
+        pendingLoad = webView.load(URLRequest(url: url))
+        _ = await run(XLiveStudioScript.inspect, ["seconds": 10], in: webView)
+        // On the list, also find the newest past broadcast the way End finds the live one.
+        if webView.url?.path() == Self.home.path() {
+            _ = await run(XLiveStudioScript.findBroadcast, ["section": "past", "seconds": 5], in: webView)
+        }
+        log.notice("inspected \(webView.url?.absoluteString ?? "-", privacy: .public)")
+    }
+    #endif
+
+    /// The broadcast page the window is on (studio.x.com/live/<id>), if any.
+    private func broadcastPage(_ webView: WKWebView) -> URL? {
+        guard isOnLiveStudio(webView), let url = webView.url else { return nil }
+        let parts = url.path().split(separator: "/")
+        return parts.count == 2 && parts[1] != "sources" ? url : nil
     }
 
     private func isOnLiveStudio(_ webView: WKWebView) -> Bool {
@@ -125,24 +183,25 @@ final class XLiveStudio: NSObject {
     /// have finished loading: the script waits for what it needs.
     /// `clickedAnything` is false only when the script ran and found nothing
     /// to click; after an exception it's unknown, so it's true.
+    /// `result` is everything the script returned.
     private func run(_ script: String, _ arguments: [String: Any], in webView: WKWebView) async
-        -> (problem: String?, clickedAnything: Bool) {
+        -> (problem: String?, clickedAnything: Bool, result: [String: Any]) {
         let start = ContinuousClock.now
         for _ in 0..<600 where pendingLoad != nil {
             try? await Task.sleep(for: .milliseconds(50))
         }
-        log.info("page up after \(start.duration(to: .now), privacy: .public)")
+        log.notice("page up after \(start.duration(to: .now), privacy: .public)")
         do {
             let result = try await webView.callAsyncJavaScript(script, arguments: arguments, contentWorld: .page) as? [String: Any]
             let steps = result?["steps"] as? [String] ?? []
-            for step in steps { log.info("step: \(step, privacy: .public)") }
-            for control in result?["controls"] as? [String] ?? [] { log.info("control: \(control, privacy: .public)") }
-            log.info("script done after \(start.duration(to: .now), privacy: .public)")
-            return (result?["problem"] as? String, !steps.isEmpty)
+            for step in steps { log.notice("step: \(step, privacy: .public)") }
+            for control in result?["controls"] as? [String] ?? [] { log.notice("control: \(control, privacy: .public)") }
+            log.notice("script done after \(start.duration(to: .now), privacy: .public)")
+            return (result?["problem"] as? String, !steps.isEmpty, result ?? [:])
         } catch {
             let info = (error as NSError).userInfo
             log.error("script threw: \(String(describing: info), privacy: .public)")
-            return ("Live Studio script failed: \(info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription)", true)
+            return ("Live Studio script failed: \(info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription)", true, [:])
         }
     }
 

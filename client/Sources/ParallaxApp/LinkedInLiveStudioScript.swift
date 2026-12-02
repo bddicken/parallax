@@ -250,7 +250,8 @@ enum LinkedInLiveStudioScript {
     static let returnToLive = helpers + #"""
     try {
       await waitFor('the list of streams', () => document.querySelector('main table'), 30);
-      const back = await waitFor('a live stream in Manage streams', () => button('return to live'), 5);
+      const back = await waitFor('', () => button('return to live'), 5)
+        .catch(() => { throw "LinkedIn's Manage streams shows no stream as live. It may have ended already."; });
       press('Return to live', back);
       await waitFor("the live stream's page", () => location.pathname.includes('/golive/now/streaming/'), 15);
       return { problem: null, steps, controls: [] };
@@ -261,16 +262,28 @@ enum LinkedInLiveStudioScript {
 
     /// For a stream's live page (`/video/golive/now/streaming/<post>/`):
     /// clicks End stream, then Yes when LinkedIn asks "End broadcast", and
-    /// waits for "Your broadcast has ended". Argument: `seconds` to look for
-    /// End stream. The names are from LinkedIn's own page code.
+    /// waits for "Your broadcast has ended". Returns `missing` when this
+    /// isn't a page to end the stream on, so another can be tried. The
+    /// names are from LinkedIn's own page code. Arguments: `seconds` to look
+    /// for End stream; `trustEnded`, whether a page that says the broadcast
+    /// has ended is known to be this stream's (an old stream's page says so
+    /// too, and still has an End stream button); `dryRun`, to find End
+    /// stream and not click it.
     static let endLive = helpers + #"""
     const endCard = () => document.querySelector('.video-live-author-view__end-card');
     const endButton = () => document.querySelector('button.video-go-live__end-stream-button') ?? button('end stream');
     const trouble = () => (document.body.innerText ?? '').includes('trouble ending your broadcast');
     try {
-      const found = await waitFor('the End stream button', () => endCard() ?? (enabled(endButton()) ? endButton() : null), seconds);
+      const found = await waitFor('', () => endCard() ?? (enabled(endButton()) ? endButton() : null), seconds).catch(() => null);
+      if (!found || (found === endCard() && !trustEnded)) {
+        return { problem: null, missing: true, steps, controls: controls() };
+      }
       if (found === endCard()) {
         steps.push('LinkedIn says the broadcast has already ended');
+        return { problem: null, steps, controls: controls() };
+      }
+      if (dryRun) {
+        steps.push('dry run: found End stream, not clicking');
         return { problem: null, steps, controls: controls() };
       }
       press('End stream', found);

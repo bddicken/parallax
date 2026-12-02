@@ -47,8 +47,6 @@ final class LinkedInLiveStudio: NSObject {
     private var popups: [WKWebView: NSWindow] = [:]
     /// The page load that hasn't come up yet.
     private var pendingLoad: WKNavigation?
-    /// The stream `prepare` last got a URL and key for.
-    private var streamID: String?
     /// The live page Go live moved to, to get back to if the window leaves it.
     private var livePage: URL?
     /// That stream's event page, which has its video, post and comments.
@@ -107,7 +105,7 @@ final class LinkedInLiveStudio: NSObject {
             }
         }
         guard let id else { return nil }
-        streamID = id
+        livePage = nil
         load(Self.settings(of: id))
         let result = try await run(LinkedInLiveStudioScript.getIngest, ["region": details.region, "dryRun": dryRun != nil])
         guard let url = result["url"] as? String, let key = result["key"] as? String, !url.isEmpty, !key.isEmpty else {
@@ -155,24 +153,40 @@ final class LinkedInLiveStudio: NSObject {
 
     /// Ends the stream on its live page: End stream, then Yes. Returns
     /// what went wrong, if anything.
-    func endLive() async -> String? {
-        let (_, window) = open()
+    ///
+    /// The window may have been anywhere since Go live, so this goes to the
+    /// stream's live page instead of counting on it: the page Go live moved
+    /// to, or failing that the one behind Return to live in Manage streams.
+    ///
+    /// A `dryRun` goes to the page and finds End stream without clicking it.
+    func endLive(dryRun: Bool = false) async -> String? {
+        let (webView, window) = open()
         window.makeKeyAndOrderFront(nil)
         window.subtitle = "Ending your LinkedIn stream…"
+        /// Whether the page it's on was one to end the stream on.
+        func tryEnd(seconds: Int, trustEnded: Bool) async throws -> Bool {
+            let result = try await run(LinkedInLiveStudioScript.endLive, ["seconds": seconds, "trustEnded": trustEnded, "dryRun": dryRun])
+            return result["missing"] as? Bool != true
+        }
         do {
-            // Go live left the window on the stream's live page. Get back
-            // there if it's been somewhere else since, or Parallax restarted.
-            if !isOn(Self.livePath) {
-                if let livePage {
-                    load(livePage)
-                } else {
-                    load(Self.home)
-                    try await run(LinkedInLiveStudioScript.returnToLive, [:])
-                }
+            var ended = false
+            // Still on the live page, as far as Parallax can tell?
+            if isOn(Self.livePath), livePage == nil || webView.url?.path() == livePage?.path() {
+                ended = try await tryEnd(seconds: 5, trustEnded: livePage != nil)
             }
-            try await run(LinkedInLiveStudioScript.endLive, ["seconds": 20])
-            livePage = nil
-            window.subtitle = "Ended your LinkedIn stream."
+            if !ended, let livePage {
+                load(livePage)
+                ended = try await tryEnd(seconds: 20, trustEnded: true)
+            }
+            // Not there either, or Parallax has restarted since Go live.
+            if !ended {
+                load(Self.home)
+                try await run(LinkedInLiveStudioScript.returnToLive, [:])
+                ended = try await tryEnd(seconds: 20, trustEnded: true)
+            }
+            guard ended else { throw Failure(errorDescription: "Couldn't find the End stream button on LinkedIn.") }
+            if !dryRun { livePage = nil }
+            window.subtitle = dryRun ? "Dry run: found the stream's live page." : "Ended your LinkedIn stream."
             return nil
         } catch {
             window.subtitle = "\(error.localizedDescription) End it here by hand."

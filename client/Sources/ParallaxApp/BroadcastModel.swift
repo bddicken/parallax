@@ -138,9 +138,14 @@ final class BroadcastModel {
         }
     }
 
+    #if DEBUG
+    /// Logs what's on an X Live Studio page (`PARALLAX_DEBUG_X_INSPECT`).
+    func inspectX(_ url: URL) async { await xLiveStudio.inspect(url) }
+    #endif
+
     /// Ends the X broadcast in Live Studio, which X's API can't either.
-    func endOnX() async {
-        guard let problem = await xLiveStudio.endBroadcast() else { return }
+    func endOnX(dryRun: Bool = false) async {
+        guard let problem = await xLiveStudio.endBroadcast(dryRun: dryRun) else { return }
         Notifications.shared.post("X broadcast didn't end", "\(problem) Click to end it in Live Studio.") { [weak self] in
             self?.showXLiveStudio()
         }
@@ -188,8 +193,8 @@ final class BroadcastModel {
     }
 
     /// Ends the LinkedIn stream in its Live Studio.
-    func endOnLinkedIn() async {
-        guard let problem = await linkedInLiveStudio.endLive() else { return }
+    func endOnLinkedIn(dryRun: Bool = false) async {
+        guard let problem = await linkedInLiveStudio.endLive(dryRun: dryRun) else { return }
         Notifications.shared.post("LinkedIn stream didn't end", "\(problem) Click to end it in Live Studio.") { [weak self] in
             self?.showLinkedInLiveStudio()
         }
