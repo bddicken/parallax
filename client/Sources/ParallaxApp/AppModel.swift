@@ -184,6 +184,10 @@ final class AppModel {
         if BroadcastModel.debugLinkedInChatPage != nil {
             broadcast.showDebugLinkedInChat()
         }
+        // Logs what's on a LinkedIn Live Studio page, without clicking anything.
+        if let url = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_INSPECT"].flatMap(URL.init(string:)) {
+            Task { await broadcast.inspectLinkedIn(url) }
+        }
         // Runs LinkedIn's Live Studio as Go Live would, short of Schedule
         // stream, Get URL and Go live. "schedule" fills in the schedule form
         // instead of looking for a stream that's coming up.

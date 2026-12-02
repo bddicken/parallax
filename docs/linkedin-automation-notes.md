@@ -24,6 +24,8 @@ Working notes for driving LinkedIn's pages from Parallax the way `XLiveStudio` a
 |---|---|---|
 | Schedule form | `/video/golive/later/` | Ember; element ids like `ember32` change per load |
 | Manage streams | `/video/golive/manage/` | Ember |
+| Stream settings and preview | `/video/golive/prepare/urn:li:fsd_scheduledLiveVideo:<id>/`, then `…/preview/<asset>` after **Get URL** | Ember |
+| Live page | `/video/golive/now/streaming/urn:li:ugcPost:<post>/` | Ember |
 | Event (video, post, comments) | `/events/<id>/` | Newer UI; class names are obfuscated, use `componentkey` and `data-testid` |
 
 ## Schedule form (`/video/golive/later/`)
@@ -87,6 +89,32 @@ The page's own steps: pick a region, click **Get URL**, paste the URL and key in
 
 The post's title field is shown here too, disabled.
 
+## Going live and ending (`/video/golive/now/streaming/urn:li:ugcPost:<post>/`)
+
+From LinkedIn's own page code (the `video-go-live` scripts the Live Studio pages load, read 2026-12-02), and the live page of a finished stream. Clicking through it on a live stream is **(unseen)**.
+
+Clicking **Go live** on the settings page:
+
+1. If the scheduled time is 5 to 15 minutes away, a dialog asks "Are you sure? You're going live earlier than scheduled.": **Yes, go live now** / **No**. Closer than 5 minutes, or late, there's no question. More than 15 minutes early, **Go live** stays off.
+2. The page says "Going live, this may take a few seconds."
+3. LinkedIn moves the window to the live page, a different address from the settings page. If it can't go live: "Oops, something went wrong. We had some trouble going live with your broadcast. Please try again." with a **Try Again** button.
+
+**The settings page never has an end button.** Reloading it while live shows the idle settings again (**Go live** off). This is what broke ending on 2026-12-02: Parallax saw the window wasn't on the settings page, reloaded it, and looked there.
+
+On the live page:
+
+| Thing | How to find it |
+|---|---|
+| End button | `button.video-go-live__end-stream-button`, text "End stream", top bar. Disabled while LinkedIn is ending the stream |
+| Its confirmation | A dialog titled "End broadcast": "Are you sure you want to end your live broadcast? Your broadcast will be available as a replay afterwards". Buttons **Yes** / **No** |
+| Ended | `.video-live-author-view__end-card`: "Your broadcast has ended", **Copy link to video**, **Start a new stream**. The **End stream** button is still there afterward, so check for the card first |
+| Couldn't end | "Oops, something went wrong. We had some trouble ending your broadcast. Please try again." |
+| Also there | **Stream settings**, **Stream health**, **Analytics** tabs (viewers, duration, reactions, comments), and a side bar with the post and a comment box (`comments-comment-box…` classes, the older UI with readable class names) |
+
+Getting back to the live page if the window left it: Manage streams shows **Return to live** on a live stream's row in place of **Prepare to go live**. A late stream's **Prepare to go live** first shows "Running late… you can go live up to 2 hours after your scheduled time": **Okay**.
+
+The settings page's preview also has **End preview** ("End preview?": **Yes, end preview**), "The preview has ended" and **Start a new preview**.
+
 ## Manage streams (`/video/golive/manage/`)
 
 A table of past, current and future streams: picture, title, scheduled time, posting as, controls. Each row has **Delete event** (`button`, `aria-label="Delete event: <title>"`) and **View event** (`a`, `aria-label="View Event: <title>"`). Status labels seen: "Previously live", "Cancelled".
@@ -117,10 +145,10 @@ In a small window the post is below the fold, in a scrolling panel of the page's
 
 ## Not seen yet
 
-- What **Get URL** returns, whether it can be clicked again, and when the key expires.
-- **Go live** becoming enabled, the preview, the **Stream health** tab, and how to end the stream.
+- What **Get URL** returns in Parallax's log, whether it can be clicked again, and when the key expires.
+- The new **Go live** and **End stream** steps on a live stream. They're written from LinkedIn's page code and pass against stand-in pages, but haven't clicked the real buttons.
 - The "Media Studio" in LinkedIn's help pages. A profile's stream uses the Live Studio page above instead; Media Studio may be Pages only.
-- Comments and the viewer count while live.
+- Comments while live. On 2026-12-02 the event page showed different components during the stream (`eventLiveComments`, `eventLiveCommentsList`, `replaceableCommentTools`) and no `commentsSectionContainer`, so `LinkedInChatScript` found no comments. The live page's side bar may be the better place to read them.
 
 ## Log
 
@@ -129,3 +157,5 @@ In a small window the post is below the fold, in a scrolling panel of the page's
 - 2026-12-01: Ran both dry runs in Parallax's own web view, signed in (`PARALLAX_DEBUG_LINKEDIN_DRY_RUN=1` and `=schedule`). The first found the stream from the page's embedded data, opened its settings, picked the region (**Get URL** on) and found **Go live** (off). The second filled a schedule form with made-up details and a thumbnail; **Schedule stream** turned on and wasn't clicked.
 - 2026-12-01: Ran parallax-server locally with `LINKEDIN_ENABLED=1` and an ffmpeg RTMP listener standing in for LinkedIn. It listed the destination, reported "Parallax didn't get a stream URL and key from LinkedIn" when started without them, and with them relayed test video (H.264 and AAC arrived at the listener). The key never appeared in the server's log.
 - 2026-12-01: Mapped the comment box and sort menu on event pages (typed one letter into the box and cleared it; nothing posted). Ran `LinkedInChatReader` in Parallax on a finished stream's page: it found both comments and switched the sort to "Most recent". Posting a comment and reading one as it arrives are untested.
+- 2026-12-02: First real stream through Parallax ("Rewriting all software in Rust!?", about two hours). It went live on LinkedIn. **End Broadcast** failed with "Couldn't find the End live button", and the stream was ended by hand in Live Studio. The log's details were gone by then: steps were logged at info level, which macOS drops within minutes, so they're logged at notice level now. Afterward, read LinkedIn's `video-go-live` page scripts (`PARALLAX_DEBUG_LINKEDIN_INSPECT=<Live Studio URL>` lists them, and every button on the page; it clicks nothing) and the finished stream's live page. Rewrote go-live and end to match; see "Going live and ending".
+

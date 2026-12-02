@@ -167,6 +167,11 @@ final class BroadcastModel {
         }
     }
 
+    #if DEBUG
+    /// Logs what's on a Live Studio page (`PARALLAX_DEBUG_LINKEDIN_INSPECT`).
+    func inspectLinkedIn(_ url: URL) async { await linkedInLiveStudio.inspect(url) }
+    #endif
+
     /// Clicks Go live in LinkedIn's Live Studio. Needs video going to
     /// LinkedIn, so call it after `start`.
     func goLiveOnLinkedIn(dryRun: Bool = false) async {
