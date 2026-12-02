@@ -184,6 +184,23 @@ final class AppModel {
         if BroadcastModel.debugLinkedInChatPage != nil {
             broadcast.showDebugLinkedInChat()
         }
+        // Goes to where End Broadcast would end the stream on X ("x"),
+        // LinkedIn ("linkedin") or both, and finds the end button without
+        // clicking it. Safe while live; with nothing live it says so.
+        if let which = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_END_DRY_RUN"] {
+            Task {
+                if which != "x" { await broadcast.endOnLinkedIn(dryRun: true) }
+                if which != "linkedin" { await broadcast.endOnX(dryRun: true) }
+            }
+        }
+        // Logs what's on an X Live Studio page, without clicking anything.
+        if let url = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_X_INSPECT"].flatMap(URL.init(string:)) {
+            Task { await broadcast.inspectX(url) }
+        }
+        // Logs what's on a LinkedIn Live Studio page, without clicking anything.
+        if let url = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_INSPECT"].flatMap(URL.init(string:)) {
+            Task { await broadcast.inspectLinkedIn(url) }
+        }
         // Runs LinkedIn's Live Studio as Go Live would, short of Schedule
         // stream, Get URL and Go live. "schedule" fills in the schedule form
         // instead of looking for a stream that's coming up.

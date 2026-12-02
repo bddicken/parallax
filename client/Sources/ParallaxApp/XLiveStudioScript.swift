@@ -31,7 +31,7 @@ enum XLiveStudioScript {
       }
       throw `Couldn't find ${what} in Live Studio.`;
     };
-    const dialog = () => [...document.querySelectorAll('[role=dialog], [aria-modal=true]')].filter(shown).pop();
+    const dialog = () => [...document.querySelectorAll('[role=dialog], [role=alertdialog], [aria-modal=true]')].filter(shown).pop();
     const click = async (what, root, name, seconds = 15) => {
       const el = await waitFor(what, () => {
         const el = control(root(), name);
@@ -135,10 +135,13 @@ enum XLiveStudioScript {
     }
     """
 
-    /// Argument: `seconds` to look for the end button, since the page may
-    /// still be loading.
-    ///
-    /// The end button's wording is a guess, so it takes any of several.
+    /// For a broadcast's own page (studio.x.com/live/<id>), where Go Live
+    /// leaves the window. Clicks End livestream, then the same again in X's
+    /// "End livestream?" question, and waits for the button to go away.
+    /// Arguments: `seconds` to look for the button, since the page may still
+    /// be loading; `dryRun`, to find it and not click. The names are from
+    /// Live Studio's own page code; the older guesses stay in case X
+    /// rewords it.
     static let endBroadcast = helpers + """
     const ends = ['end livestream', 'end live stream', 'end broadcast', 'end stream', 'end live', 'end',
                   'stop livestream', 'stop broadcast', 'stop streaming'];
@@ -149,16 +152,56 @@ enum XLiveStudioScript {
       steps.push(`clicked ${what}: ${el.tagName.toLowerCase()} "${named(el).filter(Boolean)[0]}"`);
     };
     try {
-      const end = await waitFor('the End button', () => any(dialog() ?? document, ends), seconds);
+      const end = await waitFor('the End livestream button', () => any(dialog() ?? document, ends), seconds);
+      if (dryRun) {
+        steps.push(`dry run: found the End button "${named(end).filter(Boolean)[0]}", not clicking`);
+        return { problem: null, steps, controls: [] };
+      }
       const before = dialog();
       press('the End button', end);
       // X asks whether you're sure; with no question, the click did it.
-      const ask = await waitFor('the confirmation', () => { const d = dialog(); return d && d !== before ? d : null; }, 3)
+      const ask = await waitFor('the confirmation', () => { const d = dialog(); return d && d !== before ? d : null; }, 4)
         .catch(() => null);
-      if (ask) press('the confirmation', await waitFor('the confirm button', () => any(ask, confirms), 5));
+      // If the question isn't marked as a dialog, its button is still the last one with the name.
+      const confirm = ask ? await waitFor('the confirm button', () => any(ask, confirms), 5)
+        : [control(document, 'end livestream')].find((el) => el && el !== end && enabled(el));
+      if (confirm) press('the confirmation', confirm);
       else steps.push('no confirmation asked');
-      await sleep(1000);
+      // The button says "Ending..." and goes away once X has ended it. If
+      // X couldn't, it comes back.
+      const still = () => control(document, 'end livestream') ?? control(document, 'ending...');
+      await waitFor('', () => !still(), 20).catch(() => null);
+      if (still()) throw "Clicked End livestream, but X still shows the livestream as live. Check the Live Studio window.";
+      steps.push('X no longer offers End livestream');
       return { problem: null, steps, controls: controls() };
+    } catch (problem) {
+      return { problem: typeof problem === 'string' ? problem : `Live Studio script failed: ${problem}`,
+               steps, controls: controls() };
+    }
+    """
+
+    /// For Live Studio's list (studio.x.com/live), freshly loaded. Returns
+    /// `href`: the page of the first broadcast under the heading `section`
+    /// ("live now" to find the one to end), or null if there's none. The
+    /// list has the headings Live Now, Scheduled, Drafts and Past, each
+    /// followed by its rows; a row's title links to the broadcast's page.
+    /// Argument: `seconds` to wait for the list. Clicks nothing.
+    static let findBroadcast = helpers + """
+    try {
+      await waitFor('the list of livestreams', () => document.querySelector('[role=row]'), seconds);
+      await sleep(500);
+      const text = (el) => (el.innerText ?? '').trim().toLowerCase();
+      const follows = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const heads = [...document.querySelectorAll('body *')]
+        .filter((el) => shown(el) && ['live now', 'scheduled', 'drafts', 'past'].includes(text(el))
+                && ![...el.children].some((c) => text(c) === text(el)));
+      const start = heads.find((h) => text(h) === section);
+      const next = start && heads.find((h) => text(h) !== section && follows(start, h));
+      const link = start && [...document.querySelectorAll('[role=row] a[href]')]
+        .filter((a) => /\\/live\\/[^/]+\\/?$/.test(new URL(a.href).pathname) && !/\\/sources\\/?$/.test(new URL(a.href).pathname))
+        .find((a) => follows(start, a) && (!next || follows(a, next)));
+      steps.push(`headings: ${heads.map(text).join(', ') || 'none'}; ${section}: ${link ? link.href : 'nothing'}`);
+      return { problem: null, steps, controls: link ? [] : controls(), href: link?.href ?? null };
     } catch (problem) {
       return { problem: typeof problem === 'string' ? problem : `Live Studio script failed: ${problem}`,
                steps, controls: controls() };
@@ -171,5 +214,18 @@ enum XLiveStudioScript {
     return performance.getEntriesByType('resource')
       .filter((r) => r.startTime >= (window.parallaxGoLiveAt ?? Infinity) && ['fetch', 'xmlhttprequest'].includes(r.initiatorType))
       .map((r) => `${r.name.replace(/\\?.*/, '').slice(0, 80)} ${Math.round(r.duration)}ms`);
+    """
+
+    /// What's on a Live Studio page, for the log, to map a page that isn't
+    /// automated yet: its address, what's in view, and the scripts it
+    /// loaded. Argument: `seconds` to let the page settle. Clicks nothing.
+    static let inspect = helpers + """
+    await sleep(seconds * 1000);
+    steps.push(`at ${location.href} "${document.title}"`);
+    const loaded = [...document.scripts].map((s) => s.src).concat(performance.getEntriesByType('resource').map((r) => r.name));
+    for (const name of new Set(loaded)) {
+      if (/\\.js(\\?|$)/.test(name)) steps.push(`script ${name}`);
+    }
+    return { problem: null, steps, controls: controls() };
     """
 }

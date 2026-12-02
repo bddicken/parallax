@@ -15,6 +15,8 @@ private let log = Logger(subsystem: "com.bddicken.parallax", category: "linkedin
 final class LinkedInLiveStudio: NSObject {
     static let home = URL(string: "https://www.linkedin.com/video/golive/manage/")!
     private static let scheduleForm = URL(string: "https://www.linkedin.com/video/golive/later/")!
+    /// Where a stream's page moves once it's live. End stream is only there.
+    private static let livePath = "/video/golive/now/streaming/"
     private static let subtitle = "Where your LinkedIn stream starts"
     private static let notSignedIn = "You're not signed in to LinkedIn in the LinkedIn Live Studio window."
 
@@ -45,8 +47,8 @@ final class LinkedInLiveStudio: NSObject {
     private var popups: [WKWebView: NSWindow] = [:]
     /// The page load that hasn't come up yet.
     private var pendingLoad: WKNavigation?
-    /// The stream `prepare` last got a URL and key for.
-    private var streamID: String?
+    /// The live page Go live moved to, to get back to if the window leaves it.
+    private var livePage: URL?
     /// That stream's event page, which has its video, post and comments.
     private(set) var eventPage: URL?
 
@@ -103,7 +105,7 @@ final class LinkedInLiveStudio: NSObject {
             }
         }
         guard let id else { return nil }
-        streamID = id
+        livePage = nil
         load(Self.settings(of: id))
         let result = try await run(LinkedInLiveStudioScript.getIngest, ["region": details.region, "dryRun": dryRun != nil])
         guard let url = result["url"] as? String, let key = result["key"] as? String, !url.isEmpty, !key.isEmpty else {
@@ -139,8 +141,9 @@ final class LinkedInLiveStudio: NSObject {
         window.subtitle = "Waiting for LinkedIn to get your video…"
         do {
             // LinkedIn's preview lasts 10 minutes; video should show well within two.
-            try await run(LinkedInLiveStudioScript.goLive, ["dryRun": dryRun, "seconds": 120])
-            window.subtitle = dryRun ? "Dry run: found Go live." : "Clicked Go live."
+            let result = try await run(LinkedInLiveStudioScript.goLive, ["dryRun": dryRun, "seconds": 120])
+            livePage = (result["live"] as? String).flatMap { URL(string: $0) }
+            window.subtitle = dryRun ? "Dry run: found Go live." : "You're live on LinkedIn."
             return nil
         } catch {
             window.subtitle = "\(error.localizedDescription) Finish here by hand."
@@ -148,28 +151,58 @@ final class LinkedInLiveStudio: NSObject {
         }
     }
 
-    /// Clicks End live on the stream's page. Returns what went wrong, if
-    /// anything.
-    func endLive() async -> String? {
-        let (_, window) = open()
+    /// Ends the stream on its live page: End stream, then Yes. Returns
+    /// what went wrong, if anything.
+    ///
+    /// The window may have been anywhere since Go live, so this goes to the
+    /// stream's live page instead of counting on it: the page Go live moved
+    /// to, or failing that the one behind Return to live in Manage streams.
+    ///
+    /// A `dryRun` goes to the page and finds End stream without clicking it.
+    func endLive(dryRun: Bool = false) async -> String? {
+        let (webView, window) = open()
         window.makeKeyAndOrderFront(nil)
         window.subtitle = "Ending your LinkedIn stream…"
+        /// Whether the page it's on was one to end the stream on.
+        func tryEnd(seconds: Int, trustEnded: Bool) async throws -> Bool {
+            let result = try await run(LinkedInLiveStudioScript.endLive, ["seconds": seconds, "trustEnded": trustEnded, "dryRun": dryRun])
+            return result["missing"] as? Bool != true
+        }
         do {
-            if isOn("/video/golive/prepare/") {
-                try await run(LinkedInLiveStudioScript.endLive, ["seconds": 5])
-            } else if let streamID {
-                load(Self.settings(of: streamID))
-                try await run(LinkedInLiveStudioScript.endLive, ["seconds": 20])
-            } else {
-                throw Failure(errorDescription: "The LinkedIn Live Studio window isn't on your stream's page.")
+            var ended = false
+            // Still on the live page, as far as Parallax can tell?
+            if isOn(Self.livePath), livePage == nil || webView.url?.path() == livePage?.path() {
+                ended = try await tryEnd(seconds: 5, trustEnded: livePage != nil)
             }
-            window.subtitle = "Ended your LinkedIn stream."
+            if !ended, let livePage {
+                load(livePage)
+                ended = try await tryEnd(seconds: 20, trustEnded: true)
+            }
+            // Not there either, or Parallax has restarted since Go live.
+            if !ended {
+                load(Self.home)
+                try await run(LinkedInLiveStudioScript.returnToLive, [:])
+                ended = try await tryEnd(seconds: 20, trustEnded: true)
+            }
+            guard ended else { throw Failure(errorDescription: "Couldn't find the End stream button on LinkedIn.") }
+            if !dryRun { livePage = nil }
+            window.subtitle = dryRun ? "Dry run: found the stream's live page." : "Ended your LinkedIn stream."
             return nil
         } catch {
             window.subtitle = "\(error.localizedDescription) End it here by hand."
             return error.localizedDescription
         }
     }
+
+    #if DEBUG
+    /// Logs what's on a Live Studio page, to map one that isn't automated yet.
+    func inspect(_ url: URL) async {
+        let (_, window) = open()
+        window.makeKeyAndOrderFront(nil)
+        load(url)
+        _ = try? await run(LinkedInLiveStudioScript.inspect, ["seconds": 8])
+    }
+    #endif
 
     private static func settings(of streamID: String) -> URL {
         URL(string: "https://www.linkedin.com/video/golive/prepare/urn:li:fsd_scheduledLiveVideo:\(streamID)/")!
@@ -205,7 +238,7 @@ final class LinkedInLiveStudio: NSObject {
         }
         // LinkedIn sends you to its sign-in page from any Live Studio page.
         guard isOn("/video/golive/") else {
-            log.info("not on Live Studio: \(webView.url?.absoluteString ?? "-", privacy: .public)")
+            log.notice("not on Live Studio: \(webView.url?.absoluteString ?? "-", privacy: .public)")
             throw Failure(errorDescription: Self.notSignedIn)
         }
         let result: [String: Any]
@@ -216,9 +249,9 @@ final class LinkedInLiveStudio: NSObject {
             log.error("script threw: \(String(describing: info), privacy: .public)")
             throw Failure(errorDescription: "LinkedIn script failed: \(info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription)")
         }
-        for step in result["steps"] as? [String] ?? [] { log.info("step: \(step, privacy: .public)") }
-        for control in result["controls"] as? [String] ?? [] { log.info("control: \(control, privacy: .public)") }
-        log.info("script done after \(start.duration(to: .now), privacy: .public) at \(webView.url?.absoluteString ?? "-", privacy: .public)")
+        for step in result["steps"] as? [String] ?? [] { log.notice("step: \(step, privacy: .public)") }
+        for control in result["controls"] as? [String] ?? [] { log.notice("control: \(control, privacy: .public)") }
+        log.notice("script done after \(start.duration(to: .now), privacy: .public) at \(webView.url?.absoluteString ?? "-", privacy: .public)")
         if let problem = result["problem"] as? String {
             log.error("problem: \(problem, privacy: .public)")
             throw Failure(errorDescription: problem)

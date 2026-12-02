@@ -31,7 +31,11 @@ Use your source's URL; the region prefix varies. A plain `rtmp://` URL is switch
 
 The first time, sign in to X in that window (it shares the sign-in with the X Chat window), then start the broadcast there by hand. If Live Studio comes up blank, Parallax reloads it and tries once more. If a step still fails, Parallax shows a warning on the X row of the Go Live window and posts a notification (click it to open Live Studio and finish by hand). If notifications are off for Parallax in System Settings › Notifications, its Dock icon bounces instead. This depends on how Live Studio's page is built, so it can break when X changes it. Each step is logged (Console app, subsystem `com.bddicken.parallax`, category `x-live-studio`), including what was on the page when a step failed.
 
-Closed the window? Click **Go Live on X…** on the X row in Parallax's Go Live window. To finish, end the broadcast in Live Studio, then click **End Broadcast** in Parallax.
+Closed the window? Click **Go Live on X…** on the X row in Parallax's Go Live window.
+
+To finish, click **End Broadcast** in Parallax. It ends the X broadcast in Live Studio too: on the broadcast's own page it clicks **End livestream**, confirms, and waits for X to take the button away. You can use the Live Studio window for anything else while you're live. When ending, Parallax goes back to the broadcast's page by itself, and if it can't, finds the broadcast under **Live Now** in Live Studio's list. If that fails, the warning's notification opens Live Studio so you can end it by hand.
+
+To check this without ending anything, launch a debug build with `PARALLAX_DEBUG_END_DRY_RUN=x`: it goes to where **End Broadcast** would and finds the button without clicking it. `PARALLAX_DEBUG_X_INSPECT=<Live Studio URL>` logs what's on a page. What's known about Live Studio's pages is in [x-live-studio-notes.md](../x-live-studio-notes.md).
 
 The default stream settings (1080p, 6 Mbps, 2 s keyframes) meet X's limits.
 
@@ -42,6 +46,7 @@ The default stream settings (1080p, 6 Mbps, 2 s keyframes) meet X's limits.
 | X isn't in the Go Live list | Set both variables and restart the server. |
 | No preview in Media Studio | The broadcast must use the source whose key is in `X_STREAM_KEY`. |
 | **Error** on the X row | Hover over it for the reason, usually a wrong URL or key. |
+| X is still live after **End Broadcast** | Open **X Live Studio**, find the broadcast under **Live Now**, and click **End livestream** on its page (or in its row's **More actions** menu). |
 | **Waiting for video from Parallax** | The server isn't receiving video. Make sure its SRT port (UDP 8890) is reachable. |
 
 ## Chat

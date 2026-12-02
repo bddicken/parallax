@@ -166,6 +166,9 @@ enum LinkedInLiveStudioScript {
       const prepare = button('prepare to go live');
       if (!prepare) return { problem: null, steps, controls: [], stream: null };
       press('Prepare to go live (no stream data in the page)', prepare);
+      // Past its start time, LinkedIn says "Running late" first: "Okay".
+      const okay = await waitFor('', () => button('okay', dialog() ?? document), 2).catch(() => null);
+      if (okay) press('Okay (running late)', okay);
       return { problem: null, steps, controls: [], stream: null, clickedPrepare: true };
     } catch (problem) {
       return failed(problem);
@@ -222,36 +225,104 @@ enum LinkedInLiveStudioScript {
         .catch(() => { throw find() ? "LinkedIn kept Go live off. It turns on once LinkedIn has your video, from 15 minutes before the stream's start time."
                                     : "Couldn't find the Go live button on LinkedIn."; });
       press('Go live', go);
-      // Whether LinkedIn asks to confirm hasn't been seen; click through if it does.
-      const ask = await waitFor('a confirmation', dialog, 4).catch(() => null);
-      const confirm = ask && ['go live', 'go live now', 'confirm', 'yes'].map((n) => button(n, ask)).find(enabled);
-      if (confirm) press(`the confirmation's "${label(confirm)}"`, confirm);
-      else steps.push(ask ? `a dialog opened: ${label(ask).slice(0, 200)}` : 'no confirmation asked');
-      await sleep(1000);
+      const live = () => location.pathname.includes('/golive/now/streaming/');
+      // Five to fifteen minutes early, LinkedIn asks "Are you sure?": "Yes, go live now" / "No".
+      const early = await waitFor('', () => live() || button('yes, go live now', dialog() ?? document), 4).catch(() => null);
+      if (early && early !== true) press('"Yes, go live now" (earlier than scheduled)', early);
+      else steps.push(early ? 'live right away' : 'no confirmation asked');
+      // LinkedIn says "Going live, this may take a few seconds", then moves
+      // to the stream's live page, or offers Try Again if it couldn't.
+      await waitFor('', () => live() || button('try again'), 40).catch(() => null);
+      if (!live()) {
+        throw button('try again') ? "LinkedIn had trouble going live. Click Try Again in Live Studio."
+                                  : "Clicked Go live, but LinkedIn didn't show the stream as live. Check the Live Studio window.";
+      }
+      steps.push(`live at ${location.pathname}`);
+      return { problem: null, steps, controls: controls(), live: location.href };
+    } catch (problem) {
+      return failed(problem);
+    }
+    """#
+
+    /// For Manage streams, freshly loaded, when the window has left the
+    /// live page: clicks the live stream's Return to live and waits for its
+    /// live page.
+    static let returnToLive = helpers + #"""
+    try {
+      await waitFor('the list of streams', () => document.querySelector('main table'), 30);
+      const back = await waitFor('', () => button('return to live'), 5)
+        .catch(() => { throw "LinkedIn's Manage streams shows no stream as live. It may have ended already."; });
+      press('Return to live', back);
+      await waitFor("the live stream's page", () => location.pathname.includes('/golive/now/streaming/'), 15);
+      return { problem: null, steps, controls: [] };
+    } catch (problem) {
+      return failed(problem);
+    }
+    """#
+
+    /// For a stream's live page (`/video/golive/now/streaming/<post>/`):
+    /// clicks End stream, then Yes when LinkedIn asks "End broadcast", and
+    /// waits for "Your broadcast has ended". Returns `missing` when this
+    /// isn't a page to end the stream on, so another can be tried. The
+    /// names are from LinkedIn's own page code. Arguments: `seconds` to look
+    /// for End stream; `trustEnded`, whether a page that says the broadcast
+    /// has ended is known to be this stream's (an old stream's page says so
+    /// too, and still has an End stream button); `dryRun`, to find End
+    /// stream and not click it.
+    static let endLive = helpers + #"""
+    const endCard = () => document.querySelector('.video-live-author-view__end-card');
+    const endButton = () => document.querySelector('button.video-go-live__end-stream-button') ?? button('end stream');
+    const trouble = () => (document.body.innerText ?? '').includes('trouble ending your broadcast');
+    try {
+      const found = await waitFor('', () => endCard() ?? (enabled(endButton()) ? endButton() : null), seconds).catch(() => null);
+      if (!found || (found === endCard() && !trustEnded)) {
+        return { problem: null, missing: true, steps, controls: controls() };
+      }
+      if (found === endCard()) {
+        steps.push('LinkedIn says the broadcast has already ended');
+        return { problem: null, steps, controls: controls() };
+      }
+      if (dryRun) {
+        steps.push('dry run: found End stream, not clicking');
+        return { problem: null, steps, controls: controls() };
+      }
+      press('End stream', found);
+      const yes = await waitFor('the Yes button that confirms ending', () => {
+        const y = button('yes', dialog() ?? document);
+        return enabled(y) ? y : null;
+      }, 8);
+      press('Yes (End broadcast)', yes);
+      await waitFor('', () => endCard() || trouble(), 30).catch(() => null);
+      if (!endCard()) {
+        throw trouble() ? "LinkedIn had trouble ending the stream. Click End stream in Live Studio."
+                        : "Clicked End stream and Yes, but LinkedIn didn't say the broadcast ended. Check the Live Studio window.";
+      }
+      steps.push('LinkedIn says the broadcast has ended');
       return { problem: null, steps, controls: controls() };
     } catch (problem) {
       return failed(problem);
     }
     """#
 
-    /// For a stream's settings page while live. The end button's wording
-    /// hasn't been seen, so it takes any of several. Argument: `seconds` to
-    /// look for it.
-    static let endLive = helpers + #"""
-    const ends = ['end live', 'end stream', 'end live stream', 'end broadcast', 'end'];
-    const any = (names, root) => names.map((n) => button(n, root)).find(enabled);
-    try {
-      const end = await waitFor('the End live button', () => any(ends), seconds);
-      const before = dialog();
-      press(`"${label(end)}"`, end);
-      const ask = await waitFor('a confirmation', () => { const d = dialog(); return d && d !== before ? d : null; }, 4).catch(() => null);
-      const confirm = ask && any([...ends, 'end now', 'yes, end', 'confirm', 'yes'], ask);
-      if (confirm) press(`the confirmation's "${label(confirm)}"`, confirm);
-      else steps.push(ask ? `a dialog opened: ${label(ask).slice(0, 200)}` : 'no confirmation asked');
-      await sleep(1000);
-      return { problem: null, steps, controls: controls() };
-    } catch (problem) {
-      return failed(problem);
+    /// What's on a Live Studio page, for the log, to map a page that isn't
+    /// automated yet: its address, each stream's state, every button, its
+    /// Live Studio class names, and the scripts it loaded. Argument: `seconds` to let the page settle.
+    static let inspect = helpers + #"""
+    await sleep(seconds * 1000);
+    steps.push(`at ${location.href} "${document.title}"`);
+    const states = [...document.querySelectorAll('code')].flatMap((c) => [...(c.textContent ?? '').matchAll(/"state":"([A-Z_]+)"/g)].map((m) => m[1]));
+    steps.push(`stream states: ${[...new Set(states)].join(', ') || 'none'}`);
+    for (const el of [...document.querySelectorAll('button, [role=button], a[href*="golive"]')].filter(shown)) {
+      steps.push(`el ${el.tagName.toLowerCase()}${el.id && !el.id.startsWith('ember') ? '#' + el.id : ''}.${String(el.className).slice(0, 90)} `
+        + `"${label(el).slice(0, 60)}" aria="${el.getAttribute('aria-label') ?? ''}"${enabled(el) ? '' : ' disabled'}`);
     }
+    const classes = new Set([...document.querySelectorAll('[class*="go-live"], [class*="live-author"], [class*="stream-"]')]
+      .flatMap((el) => [...el.classList]).filter((c) => /go-live|live-author|stream-/.test(c)));
+    steps.push(`classes: ${[...classes].slice(0, 60).join(' ')}`);
+    const loaded = [...document.scripts].map((s) => s.src).concat(performance.getEntriesByType('resource').map((r) => r.name));
+    for (const name of new Set(loaded)) {
+      if (/\.js(\?|$)/.test(name) || name.includes('/sc/h/')) steps.push(`script ${name}`);
+    }
+    return { problem: null, steps, controls: controls() };
     """#
 }
