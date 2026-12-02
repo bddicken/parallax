@@ -97,7 +97,9 @@ The page's embedded data (`<code>` elements) has the same list from `voyagerVide
 
 ## Comments on the event page
 
-Seen on a finished stream. Whether a live stream uses the same markup is **(unseen)**.
+Seen on a finished stream and on an upcoming one (which has the section, empty). Whether a live stream uses the same markup, and whether new comments appear without a reload, is **(unseen)**.
+
+In a small window the post is below the fold, in a scrolling panel of the page's own (`window.scrollY` stays 0), and the comments section isn't in the page until it's scrolled to. `LinkedInChatScript` scrolls the post's comment tools into view until the section appears.
 
 | Thing | How to find it |
 |---|---|
@@ -105,9 +107,13 @@ Seen on a finished stream. Whether a live stream uses the same markup is **(unse
 | One comment | `[componentkey^="replaceableComment_urn:li:comment:"]`; the rest of the key is its id, `urn:li:comment:(ugcPost:<post>,<comment>)` |
 | Author | first `a[href*="/in/"]` in the comment that has text; first line is the name |
 | Text | `[data-testid="expandable-text-box"]` |
-| Sort | `[role=button]` with text "Most relevant" (menu contents unseen) |
+| Sort | `[role=button]` with text "Most relevant". Clicking it opens `[role=menuitem]`s "Most relevant" and "Most recent" ("See all comments, the most recent comments are first"); clicking the second switches |
 | Load more | `[componentkey*="replaceableLoadMoreComments"]` |
-| Comment box | `[componentkey^="commentBox-"]`, a `div.tiptap.ProseMirror[role=textbox]`; the send button is **(unseen)** |
+| Comment box | `[componentkey^="commentBox-"]`, a `div.tiptap.ProseMirror[role=textbox]`, `aria-label="Text editor for creating comment"`. On a post with no comments it isn't there until the post's `button[aria-label="Comment"]` is clicked, and then takes a second or two |
+| Typing in it | The box's Tiptap editor is at `box.editor`: `editor.commands.insertContent({ type: 'text', text })`, `editor.commands.clearContent(true)`. `document.execCommand('insertText')` also works in Chromium |
+| Posting | A `button` with text "Comment" appears in the box's container once there's text. Clicking it is **(untested)** |
+| Author's name | the picture's `alt`, "View <name>’s profile"; the comment's first lines also hold badges ("Verified Profile", "1st", "Author") |
+| The stream's author | a leaf element with text "Author" |
 
 ## Not seen yet
 
@@ -122,3 +128,4 @@ Seen on a finished stream. Whether a live stream uses the same markup is **(unse
 - 2026-12-01: On the schedule form, set the date and time by script for a stream on December 2 at 10:00 AM. Tried to load the thumbnail from localhost; the page's CSP refused. Then filled the whole form by script on a fresh page: title, date, time, post text and the thumbnail (bytes carried into the page in `window.name`, a workaround only this test browser needed). **Schedule stream** enabled. With the go-ahead, clicked it by script: the stream "Rewriting all software in Rust!?" is scheduled on the profile for December 2 at 10:00 AM (Arizona). Opened its row's **More** menu and closed it, clicked **Prepare to go live**, and read the stream settings page. Did not pick a region or click **Get URL**. Then ran each of `LinkedInLiveStudioScript`'s scripts on the real pages as dry runs (in Chromium, not Parallax's WebKit): finding the stream in Manage streams, picking a region on its settings page (**Get URL** turned on; not clicked), finding **Go live** (off), and filling a blank schedule form with made-up details (not scheduled).
 - 2026-12-01: Ran both dry runs in Parallax's own web view, signed in (`PARALLAX_DEBUG_LINKEDIN_DRY_RUN=1` and `=schedule`). The first found the stream from the page's embedded data, opened its settings, picked the region (**Get URL** on) and found **Go live** (off). The second filled a schedule form with made-up details and a thumbnail; **Schedule stream** turned on and wasn't clicked.
 - 2026-12-01: Ran parallax-server locally with `LINKEDIN_ENABLED=1` and an ffmpeg RTMP listener standing in for LinkedIn. It listed the destination, reported "Parallax didn't get a stream URL and key from LinkedIn" when started without them, and with them relayed test video (H.264 and AAC arrived at the listener). The key never appeared in the server's log.
+- 2026-12-01: Mapped the comment box and sort menu on event pages (typed one letter into the box and cleared it; nothing posted). Ran `LinkedInChatReader` in Parallax on a finished stream's page: it found both comments and switched the sort to "Most recent". Posting a comment and reading one as it arrives are untested.

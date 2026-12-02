@@ -47,6 +47,8 @@ final class LinkedInLiveStudio: NSObject {
     private var pendingLoad: WKNavigation?
     /// The stream `prepare` last got a URL and key for.
     private var streamID: String?
+    /// That stream's event page, which has its video, post and comments.
+    private(set) var eventPage: URL?
 
     /// Shows the window, loading Manage streams unless something's open.
     func show() {
@@ -115,7 +117,10 @@ final class LinkedInLiveStudio: NSObject {
     private func findStream(titled title: String, hoursAhead: Int) async throws -> String? {
         load(Self.home)
         let result = try await run(LinkedInLiveStudioScript.findStream, ["title": title, "hoursAhead": hoursAhead])
-        if let stream = result["stream"] as? [String: Any] { return stream["id"] as? String }
+        if let stream = result["stream"] as? [String: Any] {
+            eventPage = (stream["eventID"] as? String).flatMap { URL(string: "https://www.linkedin.com/events/\($0)/") }
+            return stream["id"] as? String
+        }
         // Without ids in the page, the script clicked through to the stream's settings.
         guard result["clickedPrepare"] as? Bool == true, await waitForPage("/video/golive/prepare/", seconds: 15) else { return nil }
         return webView?.url?.path().split(separator: ":").last.map { $0.trimmingCharacters(in: ["/"]) }

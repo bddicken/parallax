@@ -180,6 +180,10 @@ final class AppModel {
                 if mode == "fail" { broadcast.reportXGoLiveProblem("Test failure from the dry run.") }
             }
         }
+        // Reads the comments on a LinkedIn stream's event page.
+        if BroadcastModel.debugLinkedInChatPage != nil {
+            broadcast.showDebugLinkedInChat()
+        }
         // Runs LinkedIn's Live Studio as Go Live would, short of Schedule
         // stream, Get URL and Go live. "schedule" fills in the schedule form
         // instead of looking for a stream that's coming up.

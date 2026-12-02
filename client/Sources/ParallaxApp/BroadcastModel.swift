@@ -42,6 +42,15 @@ final class BroadcastModel {
     }()
     @ObservationIgnored private lazy var xLiveStudio = XLiveStudio()
     @ObservationIgnored private lazy var linkedInLiveStudio = LinkedInLiveStudio()
+    @ObservationIgnored private lazy var linkedInChat: LinkedInChatReader = {
+        let reader = LinkedInChatReader()
+        reader.onMessage = { [weak self] in self?.receive($0) }
+        reader.isLive = { [weak self] in self?.isLive(on: .linkedin) ?? false }
+        return reader
+    }()
+    /// The LinkedIn stream's event page, whose comments are its chat. Known
+    /// once `prepareLinkedIn` has found or scheduled the stream.
+    private(set) var linkedInChatPage: URL?
 
     var featuredMessage: ChatMessage? { messages.first { $0.id == featuredMessageID } }
 
@@ -149,6 +158,7 @@ final class BroadcastModel {
         linkedInProblem = nil
         // A thumbnail that can't be read only means LinkedIn's default picture.
         let thumbnail = await Task.detached { thumbnailPath.flatMap { try? Thumbnail.jpegData(contentsOf: URL(filePath: $0)) } }.value
+        defer { linkedInChatPage = Self.debugLinkedInChatPage ?? linkedInLiveStudio.eventPage }
         do {
             return try await linkedInLiveStudio.prepare(.init(title: title, post: post, thumbnail: thumbnail, region: region), dryRun: dryRun)
         } catch {
@@ -183,6 +193,25 @@ final class BroadcastModel {
     /// Opens the X chat window, whose comments show up in `messages`.
     func showXChat() {
         if let xChatPage { xChat.show(xChatPage) }
+    }
+
+    /// Lets you try LinkedIn chat on any stream's event page.
+    static var debugLinkedInChatPage: URL? {
+        #if DEBUG
+        if let url = ProcessInfo.processInfo.environment["PARALLAX_DEBUG_LINKEDIN_CHAT_URL"] { return URL(string: url) }
+        #endif
+        return nil
+    }
+
+    /// Opens LinkedIn chat on `debugLinkedInChatPage`.
+    func showDebugLinkedInChat() {
+        linkedInChatPage = Self.debugLinkedInChatPage
+        showLinkedInChat()
+    }
+
+    /// Opens the LinkedIn chat window, whose comments show up in `messages`.
+    func showLinkedInChat() {
+        if let linkedInChatPage { linkedInChat.show(linkedInChatPage) }
     }
 
     /// What to talk to; `AppModel` decides from the settings and the
@@ -351,20 +380,25 @@ final class BroadcastModel {
         await refreshDestinations()
     }
 
-    /// X goes through the X chat window; the rest through the server. `nil`
-    /// means everywhere that can take it.
+    /// X and LinkedIn go through their chat windows; the rest through the
+    /// server. `nil` means everywhere that can take it.
     func send(_ text: String, to platforms: [Platform]?) async {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let toX = platforms.map { $0.contains(.x) } ?? xChat.isConnected
-        let others = platforms?.filter { $0 != .x }
-        // With only X to send to, skip the server's "No chat to send to".
-        let toServer = others.map { !$0.isEmpty } ?? (!toX || accounts.contains { $0.state == .connected })
+        // A LinkedIn comment can be posted before the stream starts, so "everywhere" waits until it's live.
+        let toLinkedIn = platforms.map { $0.contains(.linkedin) } ?? (linkedInChat.isReading && isLive(on: .linkedin))
+        let others = platforms?.filter { $0 != .x && $0 != .linkedin }
+        // With only those to send to, skip the server's "No chat to send to".
+        let toServer = others.map { !$0.isEmpty } ?? (!(toX || toLinkedIn) || accounts.contains { $0.state == .connected })
         isBusy = true
         defer { isBusy = false }
         var errors: [String] = []
         if toX {
             do { try await xChat.send(text) } catch { errors.append(error.localizedDescription) }
+        }
+        if toLinkedIn {
+            do { try await linkedInChat.send(text) } catch { errors.append(error.localizedDescription) }
         }
         if toServer {
             do {
@@ -407,6 +441,7 @@ final class BroadcastModel {
             onStatusChanged?()
             // Read X chat whenever we're live there, not only once its window is opened.
             if isLive(on: .x), let xChatPage { xChat.start(xChatPage) }
+            if isLive(on: .linkedin), let linkedInChatPage { linkedInChat.start(linkedInChatPage) }
         case .accounts(let list):
             // A newly connected account adds a destination.
             if list.map(\.state) != accounts.map(\.state) {

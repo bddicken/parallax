@@ -16,8 +16,7 @@ public enum Platform: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// LinkedIn's comments aren't read yet.
-    public var supportsChat: Bool { self != .custom && self != .linkedin }
+    public var supportsChat: Bool { self != .custom }
 }
 
 public struct Destination: Codable, Identifiable, Hashable, Sendable {

@@ -2,7 +2,7 @@
 
 One-time setup, about 2 minutes. You need a running [`parallax-server`](../../server/README.md) and a LinkedIn profile with [LinkedIn Live access](https://www.linkedin.com/help/linkedin/answer/a568503).
 
-LinkedIn's live API is for approved partners only, and every stream gets its own URL and key. So Parallax does what you would in LinkedIn's Live Studio, in a Parallax window: it schedules the stream, gets its URL and key for the server, and clicks **Go live** and **End live**. Comments aren't read yet.
+LinkedIn's live API is for approved partners only, and every stream gets its own URL and key. So Parallax does what you would in LinkedIn's Live Studio, in a Parallax window: it schedules the stream, gets its URL and key for the server, and clicks **Go live** and **End live**. It reads comments from the stream's own page (see [Chat](#chat)).
 
 ## 1. Turn LinkedIn on
 
@@ -46,3 +46,14 @@ The default stream settings (1080p, 6 Mbps, 2 s keyframes) meet LinkedIn's limit
 | **Error** on the LinkedIn row | Hover over it for the reason. "Parallax didn't get a stream URL and key" means the Live Studio step failed; see the warning under the row. |
 | **Go live** stays off | LinkedIn isn't getting video, or the stream's start time is more than 15 minutes away. |
 | A second stream got scheduled | Parallax only reuses a stream that starts within three hours. Delete the extra one in **Manage streams** › **More**. |
+
+## Chat
+
+A LinkedIn stream's chat is the comments on its post. Once Parallax has found or scheduled your stream, it reads them from the stream's event page in a **LinkedIn Chat** window, and they show up in the Chat panel with the other platforms'. It starts by itself when you go live on LinkedIn; to open the window, click the Chat panel's pop-out button › **Read LinkedIn Chat in Parallax…**.
+
+- You can close the window. Parallax keeps reading until you quit.
+- Comments already on the post when the window first opens aren't shown, only ones posted after.
+- Replies from Parallax's chat box go to LinkedIn too (pick **LinkedIn** or **All** next to the box). Parallax types them into the post's comment box and clicks **Comment**, so they post as you. **All** only includes LinkedIn while you're live there.
+- The page also plays your stream. It stays paused, so it can't play back into the stream.
+- If two minutes pass without a comment while you're live, Parallax reloads the page, in case LinkedIn isn't adding new ones by itself.
+- This depends on how LinkedIn's page is built, so it can break when LinkedIn changes it. It's logged under category `linkedin-chat`. `PARALLAX_DEBUG_LINKEDIN_CHAT_URL=<event page>` in a debug build opens the window on any stream.
