@@ -14,10 +14,8 @@ import Testing
             YOUTUBE_CLIENT_ID=
             X_RTMP_URL = 'rtmps://va.pscp.tv:443/x'
             X_STREAM_KEY=key=with=equals
-            LINKEDIN_ENABLED=1
             PARALLAX_ADDR=0.0.0.0:8080
             """)
-        #expect(c.linkedInEnabled)
         #expect(c.twitchClientID == "abc123")
         #expect(c.twitchClientSecret == "s3cret")
         #expect(c.youtubeClientID == "kept", "empty values don't clear what's there")
@@ -32,15 +30,12 @@ import Testing
         #expect(env["TWITCH_CLIENT_ID"] == "abc")
         // Set even when empty, so a stray .env can't turn a platform on.
         #expect(env["YOUTUBE_CLIENT_ID"] == "")
-        #expect(env["LINKEDIN_ENABLED"] == "")
-        #expect(env.count == 8)
-        c.linkedInEnabled = true
-        #expect(c.environment["LINKEDIN_ENABLED"] == "1")
+        #expect(env.count == 7)
     }
 
     @Test func credentialsDecodeWithMissingFields() throws {
         let c = try JSONDecoder().decode(LocalServerCredentials.self, from: Data(#"{"twitchClientID":"abc"}"#.utf8))
-        #expect(c.twitchClientID == "abc" && c.xUsername == "" && !c.linkedInEnabled)
+        #expect(c.twitchClientID == "abc" && c.xUsername == "")
     }
 
     @Test func secretsRoundTripInAnOwnerOnlyFile() throws {

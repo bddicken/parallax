@@ -35,9 +35,6 @@ pub struct Config {
     pub twitch: Option<TwitchConfig>,
     pub youtube: Option<YouTubeConfig>,
     pub x: Option<XConfig>,
-    /// Whether to list LinkedIn. It needs nothing else here: the client gets
-    /// each stream's URL and key from LinkedIn's Live Studio page.
-    pub linkedin: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -133,7 +130,6 @@ impl Config {
             twitch,
             youtube,
             x,
-            linkedin: var("LINKEDIN_ENABLED").is_some_and(|v| v != "0"),
         })
     }
 }
