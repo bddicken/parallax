@@ -19,6 +19,7 @@ final class Compositor: @unchecked Sendable {
         var duration: Double
     }
 
+    let effects = StageEffects()
     private let registry: SourceRegistry
     private let sinks: SinkHub
     private let queue = DispatchQueue(label: "parallax.compositor", qos: .userInteractive)
@@ -32,12 +33,19 @@ final class Compositor: @unchecked Sendable {
     private var output = OutputSettings()
     /// Sources drawn in the program but not the recording.
     private var notRecorded: Set<UUID> = []
+    /// Chat overlays, which effects leave alone when they're on top.
+    private var steady: Set<UUID> = []
+    private var lastFrame: CVPixelBuffer?
 
     // Only touched on `queue`.
     private var timer: DispatchSourceTimer?
     private var pool: CVPixelBufferPool?
     private var poolSize: (Int, Int)?
     private var timerFPS = 0
+    /// The scene when the freeze frame started, with everything and (if it
+    /// differs) as recorded. Kept until it's over.
+    private var photos: [Bool: CIImage] = [:]
+    private var photoSeed: UInt64?
 
     init(registry: SourceRegistry, sinks: SinkHub) {
         self.registry = registry
@@ -57,8 +65,12 @@ final class Compositor: @unchecked Sendable {
 
     var outputSettings: OutputSettings { lock.withLock { output } }
 
-    func update(scenes: [StudioScene], output: OutputSettings, notRecorded: Set<UUID> = []) {
+    /// The last program frame, to look for a face in.
+    var latestFrame: CVPixelBuffer? { lock.withLock { lastFrame } }
+
+    func update(scenes: [StudioScene], output: OutputSettings, notRecorded: Set<UUID> = [], steady: Set<UUID> = []) {
         lock.withLock {
+            self.steady = steady
             self.scenes = Dictionary(uniqueKeysWithValues: scenes.map { ($0.id, $0) })
             self.output = output
             self.notRecorded = notRecorded
@@ -104,6 +116,11 @@ final class Compositor: @unchecked Sendable {
 
     private func renderFrame() {
         let now = hostNow()
+        let fx = effects.frame(at: now)
+        if photoSeed != fx?.playing[.freezeFrame]?.seed {
+            photoSeed = fx?.playing[.freezeFrame]?.seed
+            photos = [:]
+        }
         let (scenes, program, transition, output, notRecorded) = lock.withLock {
             () -> ([UUID: StudioScene], UUID?, Transition?, OutputSettings, Set<UUID>) in
             if let t = self.transition, now - t.start >= t.duration { self.transition = nil }
@@ -119,15 +136,16 @@ final class Compositor: @unchecked Sendable {
         }
         let recordingDiffers = !recordingSinks.isEmpty && leftOutShowing
 
-        let image = composite(scenes, program: program, transition: transition, time: now, canvas: canvas, leavingOut: [])
+        let image = composite(scenes, program: program, transition: transition, time: now, canvas: canvas, leavingOut: [], effects: fx)
         guard let buffer = makeBuffer(width: output.width, height: output.height) else { return }
         context.render(image, to: buffer, bounds: canvas, colorSpace: colorSpace)
+        lock.withLock { lastFrame = buffer }
         for sink in programSinks { sink.appendVideo(buffer, pts: pts) }
 
         var recordingBuffer = buffer
         if recordingDiffers {
             let image = composite(scenes, program: program, transition: transition, time: now, canvas: canvas,
-                                  leavingOut: notRecorded)
+                                  leavingOut: notRecorded, effects: fx)
             guard let buffer = makeBuffer(width: output.width, height: output.height) else { return }
             context.render(image, to: buffer, bounds: canvas, colorSpace: colorSpace)
             recordingBuffer = buffer
@@ -135,11 +153,12 @@ final class Compositor: @unchecked Sendable {
         for sink in recordingSinks { sink.appendVideo(recordingBuffer, pts: pts) }
 
         // Scenes recorded on their own, with the same timestamp, so files
-        // recorded together line up frame for frame. The live scene without
-        // a fade is the recording frame already.
+        // recorded together line up frame for frame. They're for editing
+        // later, so they never get effects. The live scene without a fade or
+        // effects is the recording frame already.
         for (id, outputs) in feeds.scenes {
             var frame = recordingBuffer
-            if id != program || transition != nil || (leftOutShowing && !recordingDiffers) {
+            if id != program || transition != nil || fx != nil || (leftOutShowing && !recordingDiffers) {
                 let image = render(scenes[id], time: now, canvas: canvas, leavingOut: notRecorded)
                 guard let buffer = makeBuffer(width: output.width, height: output.height) else { continue }
                 context.render(image, to: buffer, bounds: canvas, colorSpace: colorSpace)
@@ -157,10 +176,18 @@ final class Compositor: @unchecked Sendable {
     /// The program scene, mid-fade if a transition is running, without the
     /// sources in `leavingOut`.
     private func composite(_ scenes: [UUID: StudioScene], program: UUID?, transition: Transition?, time: Double,
-                           canvas: CGRect, leavingOut: Set<UUID>) -> CIImage {
-        let image = render(scenes[program ?? UUID()], time: time, canvas: canvas, leavingOut: leavingOut)
+                           canvas: CGRect, leavingOut: Set<UUID>, effects fx: EffectFrame?) -> CIImage {
+        let image = compositeScenes(scenes, program: program, transition: transition, time: time, canvas: canvas,
+                                    leavingOut: leavingOut, effects: fx)
+        guard let fx, let confetti = effects.confetti(fx, at: time, canvas: canvas) else { return image }
+        return confetti.composited(over: image).cropped(to: canvas)
+    }
+
+    private func compositeScenes(_ scenes: [UUID: StudioScene], program: UUID?, transition: Transition?, time: Double,
+                                 canvas: CGRect, leavingOut: Set<UUID>, effects fx: EffectFrame?) -> CIImage {
+        let image = render(scenes[program ?? UUID()], time: time, canvas: canvas, leavingOut: leavingOut, effects: fx)
         guard let t = transition else { return image }
-        let from = render(t.from.flatMap { scenes[$0] }, time: time, canvas: canvas, leavingOut: leavingOut)
+        let from = render(t.from.flatMap { scenes[$0] }, time: time, canvas: canvas, leavingOut: leavingOut, effects: fx)
         let dissolve = CIFilter.dissolveTransition()
         dissolve.inputImage = from
         dissolve.targetImage = image
@@ -168,10 +195,15 @@ final class Compositor: @unchecked Sendable {
         return dissolve.outputImage ?? image
     }
 
-    private func render(_ scene: StudioScene?, time: Double, canvas: CGRect, leavingOut: Set<UUID>) -> CIImage {
+    /// `scene` with `fx` on it, all but the chat overlays at the top.
+    private func render(_ scene: StudioScene?, time: Double, canvas: CGRect, leavingOut: Set<UUID>, effects fx: EffectFrame? = nil) -> CIImage {
         var result = CIImage(color: .black).cropped(to: canvas)
-        guard let scene else { return result }
-        for item in scene.items where item.isVisible && !leavingOut.contains(item.sourceID) {
+        let items = (scene?.items ?? []).filter { $0.isVisible && !leavingOut.contains($0.sourceID) }
+        let steady = lock.withLock { self.steady }
+        let affected = (items.lastIndex { !steady.contains($0.sourceID) } ?? -1) + 1
+        if affected == 0 { result = affect(result, fx, canvas: canvas, leavingOut: leavingOut) }
+        for (i, item) in items.enumerated() {
+            defer { if i == affected - 1 { result = affect(result, fx, canvas: canvas, leavingOut: leavingOut) } }
             guard let node = registry[item.sourceID], let source = node.image(at: time) else { continue }
             let extent = source.extent
             let frame = item.frame.denormalized(in: canvas.size)
@@ -202,6 +234,17 @@ final class Compositor: @unchecked Sendable {
             result = placed.composited(over: result)
         }
         return result
+    }
+
+    private func affect(_ image: CIImage, _ fx: EffectFrame?, canvas: CGRect, leavingOut: Set<UUID>) -> CIImage {
+        guard let fx, fx.changesScene else { return image }
+        let whole = leavingOut.isEmpty
+        if fx.playing[.freezeFrame] != nil, photos[whole] == nil,
+           let buffer = makeBuffer(width: Int(canvas.width), height: Int(canvas.height)) {
+            context.render(image, to: buffer, bounds: canvas, colorSpace: colorSpace)
+            photos[whole] = CIImage(cvPixelBuffer: buffer)
+        }
+        return fx.apply(to: image, canvas: canvas, photo: photos[whole])
     }
 
     private func cornerRadius(of rect: CGRect, item: SceneItem) -> Float {

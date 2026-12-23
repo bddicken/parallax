@@ -11,9 +11,9 @@ struct StudioView: View {
             VStack(spacing: 0) {
                 ScenesPanel()
                 Divider()
-                SourcesOrMusicPanel()
+                SidebarPanel()
             }
-            .frame(minWidth: 220, idealWidth: 250, maxWidth: 340)
+            .frame(minWidth: 250, idealWidth: 260, maxWidth: 340)
 
             GeometryReader { geo in
                 // The preview gets just enough height for the canvas at this
