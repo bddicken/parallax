@@ -4,21 +4,22 @@ import SwiftUI
 
 /// What the bottom of the left sidebar shows.
 enum SidebarTab: String {
-    case sources, music
+    case sources, music, effects
 }
 
-struct SourcesOrMusicPanel: View {
+struct SidebarPanel: View {
     @AppStorage("sidebarTab") private var tab = SidebarTab.sources
 
     var body: some View {
         switch tab {
         case .sources: SourcesPanel()
         case .music: MusicPanel()
+        case .effects: EffectsPanel()
         }
     }
 }
 
-/// Header for the sidebar's Sources and Music panels, with a switch between them.
+/// Header for the sidebar's Sources, Music, and Effects panels, with a switch between them.
 struct SidebarHeader<Accessory: View>: View {
     @AppStorage("sidebarTab") private var tab = SidebarTab.sources
     @ViewBuilder var accessory: Accessory
@@ -28,6 +29,7 @@ struct SidebarHeader<Accessory: View>: View {
             Picker("Show", selection: $tab) {
                 Text("Sources").tag(SidebarTab.sources)
                 Text("Music").tag(SidebarTab.music)
+                Text("Effects").tag(SidebarTab.effects)
             }
             .pickerStyle(.segmented)
             .labelsHidden()

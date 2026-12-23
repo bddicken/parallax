@@ -48,6 +48,8 @@ final class AudioMixer: @unchecked Sendable {
         }
     }
 
+    /// Effect sounds, added after the inputs so nothing ducks or gates them.
+    let effects = EffectSoundPlayer()
     private let sinks: SinkHub
     private let queue = DispatchQueue(label: "parallax.mixer", qos: .userInteractive)
     private let lock = NSLock()
@@ -198,6 +200,13 @@ final class AudioMixer: @unchecked Sendable {
             // Once every gain has ramped back to 1, hear the program itself.
             let isProgram = monitorGains == nil && strips.values.allSatisfy { $0.monitorGain == 1 }
             return (self.monitor, isProgram)
+        }
+        if effects.render(into: &scratch, frames: n) {
+            for i in mix.indices {
+                mix[i] += scratch[i]
+                monitorMix[i] += scratch[i]
+                recordingMix[i] += scratch[i]
+            }
         }
         mix.withUnsafeMutableBufferPointer { buf in
             limiter.process(buf)

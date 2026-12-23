@@ -49,6 +49,7 @@ public final class MediaEngine {
     private var featuredScale: CGFloat = 1
     private var scenes: [StudioScene] = []
     private var programID: UUID?
+    private var effectTasks: [StreamEffect: Task<Void, Never>] = [:]
 
     public init() {
         compositor = Compositor(registry: registry, sinks: sinks)
@@ -105,7 +106,9 @@ public final class MediaEngine {
         }
 
         compositor.update(scenes: profile.scenes, output: profile.output,
-                          notRecorded: Set(profile.videoSources.filter { !$0.isInRecording }.map(\.id)))
+                          notRecorded: Set(profile.videoSources.filter { !$0.isInRecording }.map(\.id)),
+                          steady: Set(profile.videoSources.filter { [.chatFeed, .featuredChat, .emojiStorm].contains($0.kind) }.map(\.id)))
+        if fpsChanged { compositor.effects.setFPS(captureFPS) }
         scenes = profile.scenes
         chatTextSize = profile.chatTextSize
         resizeChat()
@@ -259,6 +262,65 @@ public final class MediaEngine {
         for (id, source) in videoSources where source.kind == .emojiStorm {
             (registry[id] as? EmojiStormNode)?.storm(emoji)
         }
+    }
+
+    // MARK: Effects
+
+    /// Gets the sounds and face finder ready, so the first effect is as
+    /// quick as the rest.
+    public func prepareEffects() {
+        Task.detached(priority: .utility) {
+            _ = EffectSounds.samples(for: .shake)
+            var blank: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &blank)
+            _ = FaceFinder.focus(in: blank, cameras: [CGRect(x: 0, y: 0, width: 1, height: 1)])
+        }
+    }
+
+    /// Plays `effect`'s picture and sound over the stream. A zoom starts a
+    /// moment later, once your face has been found.
+    public func play(_ effect: StreamEffect, settings: EffectsSettings) {
+        effectTasks[effect]?.cancel()
+        effectTasks[effect] = Task { [weak self] in await self?.start(effect, settings: settings) }
+    }
+
+    private func start(_ effect: StreamEffect, settings: EffectsSettings) async {
+        var focus: StageEffects.Focus?
+        // An effect already moving the picture has moved your face too; keep
+        // the focus there is.
+        let moving = compositor.effects.frame(at: hostNow())?.changesScene ?? false
+        if effect == .punchIn || effect == .dramatic, !moving {
+            let frame = Unchecked(compositor.latestFrame), cameras = cameraFrames()
+            focus = await Task.detached(priority: .userInitiated) { FaceFinder.focus(in: frame.value, cameras: cameras) }.value
+        }
+        let caption = effect == .freezeFrame ? EffectFrame.captionImage(settings.freezeCaption) : nil
+        let samples = await Task.detached(priority: .userInitiated) { EffectSounds.samples(for: effect) }.value
+        // Turned off, stopped, or played again meanwhile.
+        guard !Task.isCancelled else { return }
+        compositor.effects.start(effect, strength: settings.strength, focus: focus, caption: caption)
+        mixer.effects.play(samples, gain: settings.gain)
+    }
+
+    /// Eases out an effect that stays on.
+    public func release(_ effect: StreamEffect) {
+        effectTasks[effect]?.cancel()
+        compositor.effects.release(effect)
+    }
+
+    /// Ends every effect and its sound right away.
+    public func stopEffects() {
+        effectTasks.values.forEach { $0.cancel() }
+        effectTasks = [:]
+        compositor.effects.stop()
+        mixer.effects.stop()
+    }
+
+    /// Where cameras are in the live scene, in canvas fractions.
+    private func cameraFrames() -> [CGRect] {
+        let cameras = Set(videoSources.values.filter { if case .camera = $0.kind { true } else { false } }.map(\.id))
+        return (scenes.first { $0.id == programID }?.items ?? [])
+            .filter { $0.isVisible && cameras.contains($0.sourceID) }
+            .map { $0.frame.denormalized(in: CGSize(width: 1, height: 1)) }
     }
 
     // MARK: Recording

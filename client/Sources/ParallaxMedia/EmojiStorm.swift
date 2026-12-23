@@ -40,7 +40,7 @@ struct EmojiStorm: Sendable {
     init(emoji: [String], start: Double, seed: UInt64 = .random(in: .min ... .max)) {
         self.emoji = emoji
         self.start = start
-        var random = SplitMix(state: seed)
+        var random = SeededRandom(seed)
         // One per column so they fill the width, taking off in random order.
         let order = (0..<Self.count).shuffled(using: &random)
         flyers = order.enumerated().map { i, column in
@@ -95,24 +95,58 @@ struct EmojiStorm: Sendable {
         return sprites
     }
 
-    /// Repeatable random numbers, so a seed always gives the same storm.
-    private struct SplitMix: RandomNumberGenerator {
-        var state: UInt64
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var x = state
-            x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
-            return x ^ (x >> 31)
+}
+
+/// Draws an animation's frames off the compositor's thread: while it shows
+/// one, the next is drawn, timed for when that will be shown.
+final class FrameAhead: @unchecked Sendable {
+    private let frameSeconds: Double
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var frame: CIImage?
+    private var isDrawing = false
+    /// The time the latest frame was drawn for.
+    private var drawnFor = -Double.infinity
+    /// Goes up when it's cleared, so a frame still being drawn is dropped.
+    private var generation = 0
+
+    init(label: String, fps: Int) {
+        queue = DispatchQueue(label: label, qos: .userInteractive)
+        frameSeconds = 1 / Double(max(1, fps))
+    }
+
+    /// The frame to show at `time`, starting on the next with `draw`, which
+    /// runs on this object's own queue, one at a time.
+    func image(at time: Double, draw: @escaping @Sendable (Double) -> CIImage?) -> CIImage? {
+        lock.withLock {
+            let next = time + frameSeconds
+            // The recording and the program ask for the same frame.
+            if !isDrawing, next > drawnFor {
+                isDrawing = true
+                drawnFor = next
+                let started = generation
+                queue.async { [self] in
+                    let image = draw(next)
+                    lock.withLock {
+                        if generation == started { frame = image }
+                        isDrawing = false
+                    }
+                }
+            }
+            return frame
+        }
+    }
+
+    func clear() {
+        lock.withLock {
+            frame = nil
+            generation += 1
         }
     }
 }
 
 /// Plays emoji storms over the scene. Draws nothing, and costs nothing,
 /// between them.
-///
-/// Each frame is drawn off the compositor's thread while it shows the one
-/// before, timed for when the next will be shown.
 final class EmojiStormNode: VideoSourceNode, @unchecked Sendable {
     /// More at once would only hide the stream, so a busy chat's extra
     /// emoji are skipped until one finishes.
@@ -121,25 +155,23 @@ final class EmojiStormNode: VideoSourceNode, @unchecked Sendable {
     /// Drawn no bigger than 1080 high: these move too fast to tell, and 4K
     /// frames take four times as long.
     private let size: CGSize
-    private let frameSeconds: Double
-    private let queue = DispatchQueue(label: "com.bddicken.parallax.emoji-storm", qos: .userInteractive)
+    private let ahead: FrameAhead
     private let lock = NSLock()
     private var storms: [EmojiStorm] = []
-    private var frame: CIImage?
-    private var isDrawing = false
-    /// The time the latest frame was drawn for.
-    private var drawnFor = -Double.infinity
-    /// Only touched on `queue`.
+    /// Only touched while drawing.
     private var glyphs: [String: CGImage] = [:]
 
     init(size: CGSize, fps: Int) {
         let scale = min(1, 1080 / max(1, size.height))
         self.size = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
-        frameSeconds = 1 / Double(max(1, fps))
+        ahead = FrameAhead(label: "com.bddicken.parallax.emoji-storm", fps: fps)
     }
 
     func start() {}
-    func stop() { lock.withLock { storms = []; frame = nil } }
+    func stop() {
+        lock.withLock { storms = [] }
+        ahead.clear()
+    }
 
     /// Returns false if there are too many going already.
     @discardableResult
@@ -153,28 +185,15 @@ final class EmojiStormNode: VideoSourceNode, @unchecked Sendable {
     }
 
     func image(at time: Double) -> CIImage? {
-        lock.withLock {
-            storms.removeAll { $0.isOver(at: time) }
-            guard !storms.isEmpty else {
-                frame = nil
-                return nil
-            }
-            let next = time + frameSeconds
-            // The recording and the program ask for the same frame.
-            if !isDrawing, next > drawnFor {
-                isDrawing = true
-                drawnFor = next
-                let storms = storms
-                queue.async { [self] in
-                    let image = draw(storms, at: next)
-                    lock.withLock {
-                        frame = image
-                        isDrawing = false
-                    }
-                }
-            }
-            return frame
+        let storms = lock.withLock {
+            self.storms.removeAll { $0.isOver(at: time) }
+            return self.storms
         }
+        guard !storms.isEmpty else {
+            ahead.clear()
+            return nil
+        }
+        return ahead.image(at: time) { [self] in draw(storms, at: $0) }
     }
 
     /// `storms` as of `time`. Always the full canvas, so it lands in place.

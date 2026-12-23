@@ -44,6 +44,12 @@ final class AppModel {
     var sourceErrors: [UUID: String] = [:]
     var banner: String?
     var monitorError: String?
+    /// Effects on the stream right now, for the board.
+    private(set) var playingEffects: Set<StreamEffect> = []
+    /// Effects whose hotkey is ours; another app may have taken one.
+    private(set) var effectHotKeys: Set<StreamEffect> = []
+    @ObservationIgnored private let hotKeys = GlobalHotKeys()
+    @ObservationIgnored private var effectEnds: [StreamEffect: Task<Void, Never>] = [:]
     /// A permission the user needs to grant; drives the permission sheet.
     var permissionPrompt: Permission? {
         didSet { if let permissionPrompt { shownPermission = permissionPrompt } }
@@ -153,6 +159,11 @@ final class AppModel {
         engine.apply(profile)
         engine.setProgram(profile.programSceneID, transition: TransitionSettings(kind: .cut))
         connectBroadcast()
+        engine.prepareEffects()
+        for effect in StreamEffect.allCases where hotKeys.add(digit: effect.digit, action: { [weak self] in self?.trigger(effect) }) {
+            effectHotKeys.insert(effect)
+        }
+        hotKeys.add(digit: 0) { [weak self] in self?.stopEffects() }
         #if DEBUG
         // Lets screenshots show selection chrome without driving the mouse.
         if ProcessInfo.processInfo.environment["PARALLAX_DEBUG_SELECT_TOP"] != nil {
@@ -261,6 +272,7 @@ final class AppModel {
         // roll back a fader (or remove the input music is playing through).
         next.audioSources = profile.audioSources
         next.musicMode = profile.musicMode
+        next.effects = profile.effects
         profile = next
         if next.programSceneID != live { engine.setProgram(next.programSceneID, transition: profile.transition) }
         if selectedItem == nil { selectedItemID = nil }
@@ -566,6 +578,35 @@ final class AppModel {
         ensureMusicSource()
         guard let id = musicSource?.id else { return }
         updateAudioSource(id) { $0.gainDB = min(max(db, -60), 20) }
+    }
+
+    // MARK: Effects
+
+    /// Plays `effect` over the stream. One that stays on turns off if it's on.
+    func trigger(_ effect: StreamEffect) {
+        effectEnds[effect]?.cancel()
+        guard let seconds = effect.seconds else {
+            if playingEffects.remove(effect) != nil {
+                engine.release(effect)
+            } else {
+                playingEffects.insert(effect)
+                engine.play(effect, settings: profile.effects)
+            }
+            return
+        }
+        playingEffects.insert(effect)
+        engine.play(effect, settings: profile.effects)
+        effectEnds[effect] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.playingEffects.remove(effect) }
+        }
+    }
+
+    func stopEffects() {
+        effectEnds.values.forEach { $0.cancel() }
+        effectEnds = [:]
+        playingEffects = []
+        engine.stopEffects()
     }
 
     // MARK: Permissions

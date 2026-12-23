@@ -766,6 +766,7 @@ public struct Profile: Codable, Hashable, Sendable {
     public var monitor = MonitorSettings()
     public var chatTextSize = ChatTextSize.small
     public var musicMode = MusicMode.library
+    public var effects = EffectsSettings()
 
     public init() {}
 
@@ -786,6 +787,7 @@ public struct Profile: Codable, Hashable, Sendable {
         monitor = try c.decodeIfPresent(MonitorSettings.self, forKey: .monitor) ?? d.monitor
         chatTextSize = try c.decodeIfPresent(ChatTextSize.self, forKey: .chatTextSize) ?? d.chatTextSize
         musicMode = try c.decodeIfPresent(MusicMode.self, forKey: .musicMode) ?? d.musicMode
+        effects = try c.decodeIfPresent(EffectsSettings.self, forKey: .effects) ?? d.effects
     }
 
     public static func makeDefault() -> Profile {
