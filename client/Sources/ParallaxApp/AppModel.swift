@@ -582,22 +582,13 @@ final class AppModel {
 
     // MARK: Effects
 
-    /// Plays `effect` over the stream. One that stays on turns off if it's on.
+    /// Plays `effect` over the stream.
     func trigger(_ effect: StreamEffect) {
         effectEnds[effect]?.cancel()
-        guard let seconds = effect.seconds else {
-            if playingEffects.remove(effect) != nil {
-                engine.release(effect)
-            } else {
-                playingEffects.insert(effect)
-                engine.play(effect, settings: profile.effects)
-            }
-            return
-        }
         playingEffects.insert(effect)
         engine.play(effect, settings: profile.effects)
         effectEnds[effect] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            try? await Task.sleep(for: .seconds(effect.seconds))
             if !Task.isCancelled { self?.playingEffects.remove(effect) }
         }
     }

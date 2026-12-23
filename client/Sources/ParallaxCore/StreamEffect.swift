@@ -17,12 +17,12 @@ public enum StreamEffect: String, Codable, CaseIterable, Identifiable, Sendable 
         }
     }
 
-    /// How long it runs. Nil stays on until it's turned off.
-    public var seconds: Double? {
+    /// How long it runs.
+    public var seconds: Double {
         switch self {
-        case .shake: 0.9
+        case .shake: 1.2
         case .punchIn: 2.2
-        case .dramatic: nil
+        case .dramatic: 2.3
         case .glitch: 0.6
         case .freezeFrame: 4
         case .confetti: 4.2
@@ -39,7 +39,7 @@ public struct EffectsSettings: Codable, Hashable, Sendable {
     public var volume = 0.7
     public var soundsOn = true
     /// Written on the freeze frame's photo. Empty for none.
-    public var freezeCaption = "It worked on my machine"
+    public var freezeCaption = ""
 
     public init() {}
 

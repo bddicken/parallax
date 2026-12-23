@@ -32,14 +32,9 @@ import Testing
         for effect in StreamEffect.allCases {
             effects.start(effect, strength: 1, at: 10)
             #expect(effects.frame(at: 10.1)?.playing[effect] != nil)
-            guard let seconds = effect.seconds else { continue }
-            #expect(effects.frame(at: 10 + seconds + 0.01)?.playing[effect] == nil)
+            #expect(effects.frame(at: 10 + effect.seconds - 0.01)?.playing[effect] != nil)
+            #expect(effects.frame(at: 10 + effect.seconds + 0.01) == nil)
         }
-        // Dramatic is still on, until it's released and has eased out.
-        #expect(effects.frame(at: 1000)?.playing.keys.first == .dramatic)
-        effects.release(.dramatic, at: 1000)
-        #expect(effects.frame(at: 1000.3) != nil)
-        #expect(effects.frame(at: 1000.61) == nil)
     }
 
     @Test func stopEndsEverythingAtOnce() {
@@ -58,7 +53,7 @@ import Testing
         for strength in [EffectsSettings.strengths.lowerBound, EffectsSettings.strengths.upperBound] {
             let effects = StageEffects()
             effects.start(effect, strength: strength, focus: .init(center: CGPoint(x: 0.95, y: 0.95), faceHeight: 0.1), at: 0, seed: 4)
-            for time in stride(from: 0.01, to: effect.seconds ?? 3, by: 0.1) {
+            for time in stride(from: 0.01, to: effect.seconds, by: 0.1) {
                 let image = try #require(effects.frame(at: time)).apply(to: scene, canvas: canvas, photo: scene)
                 #expect(image.extent == canvas)
                 let pixels = pixels(image)
@@ -73,10 +68,10 @@ import Testing
     @Test func effectsStartAndEndOnThePlainPicture() throws {
         let scene = checkers()
         let plain = pixels(scene)
-        for effect in [StreamEffect.shake, .punchIn, .freezeFrame] {
+        for effect in [StreamEffect.shake, .punchIn, .dramatic, .freezeFrame] {
             let effects = StageEffects()
             effects.start(effect, strength: 1, at: 0, seed: 1)
-            let end = pixels(try #require(effects.frame(at: effect.seconds! - 0.001)).apply(to: scene, canvas: canvas, photo: scene))
+            let end = pixels(try #require(effects.frame(at: effect.seconds - 0.001)).apply(to: scene, canvas: canvas, photo: scene))
             #expect(difference(plain, end) < 3, "\(effect) jumps at the end")
         }
     }
@@ -141,7 +136,7 @@ import Testing
         let compositor = Compositor(registry: registry, sinks: sinks)
         compositor.update(scenes: [scene], output: OutputSettings(width: 320, height: 180, fps: 30), steady: [chat])
         compositor.setProgram(scene.id, transition: TransitionSettings(kind: .cut))
-        compositor.effects.start(.dramatic, strength: 1, at: hostNow() - 5)
+        compositor.effects.start(.dramatic, strength: 1, at: hostNow() - 0.8)
         compositor.start()
         defer { compositor.stop() }
         try await Task.sleep(for: .milliseconds(300))
@@ -196,6 +191,19 @@ import Testing
         #expect(zip(audio.dropFirst(960), audio.dropFirst(962)).allSatisfy { abs($0 - $1) < 0.01 }, "fades, doesn't click")
     }
 
+    /// Dramatic is played by macOS's orchestra, not the stand-in.
+    @Test func dramaticHasARealOrchestra() throws {
+        let samples = try #require(OrchestraHit.samples())
+        #expect(samples.allSatisfy { $0.isFinite && abs($0) <= 0.81 })
+        #expect(EffectSoundPlayer.samples(for: .dramatic).count == samples.count)
+        func loudness(_ from: Double, _ to: Double) -> Float {
+            let part = samples[Int(from * 48000) * 2..<Int(to * 48000) * 2]
+            return (part.reduce(0) { $0 + $1 * $1 } / Float(part.count)).squareRoot()
+        }
+        #expect(loudness(0.54, 1.0) > 0.08, "the long note")
+        #expect(loudness(3.3, 3.4) < loudness(0.54, 1.0) / 4, "dies away")
+    }
+
     // MARK: To look at and listen to
 
     /// Frames, sounds, and a recording: PARALLAX_EFFECTS_PREVIEW=<folder>.
@@ -203,7 +211,7 @@ import Testing
     @MainActor func savesPreviews() async throws {
         let folder = try #require(ProcessInfo.processInfo.environment["PARALLAX_EFFECTS_PREVIEW"])
         for effect in StreamEffect.allCases {
-            let samples = EffectSounds.samples(for: effect)
+            let samples = EffectSoundPlayer.samples(for: effect)
             try samples.withUnsafeBytes { Data($0) }.write(to: URL(filePath: "\(folder)/\(effect.rawValue).f32"))
         }
         let picture = "\(folder)/scene.png"
@@ -213,8 +221,8 @@ import Testing
         let camera = CGRect(x: 0.7, y: 0.56, width: 0.28, height: 0.4)
         let focus = FaceFinder.focus(in: buffer, cameras: [camera])
         print("focus: \(focus), whole frame: \(FaceFinder.focus(in: buffer, cameras: [CGRect(x: 0, y: 0, width: 1, height: 1)]))")
-        let caption = EffectFrame.captionImage(EffectsSettings().freezeCaption)
-        for (effect, times) in [(StreamEffect.shake, [0.05, 0.15]), (.punchIn, [0.08, 0.8]), (.dramatic, [0.5, 6]), (.glitch, [0.03, 0.4]),
+        let caption = EffectFrame.captionImage("Ship it")
+        for (effect, times) in [(StreamEffect.shake, [0.05, 0.15]), (.punchIn, [0.08, 0.8]), (.dramatic, [0.3, 1.5]), (.glitch, [0.03, 0.4]),
                                 (.freezeFrame, [0.06, 2]), (.confetti, [0.4, 1.5])] {
             for time in times {
                 let effects = StageEffects()
@@ -247,8 +255,7 @@ import Testing
         for effect in StreamEffect.allCases {
             try await Task.sleep(for: .milliseconds(500))
             engine.play(effect, settings: profile.effects)
-            try await Task.sleep(for: .seconds(effect.seconds ?? 4))
-            if effect.seconds == nil { engine.release(effect); try await Task.sleep(for: .milliseconds(700)) }
+            try await Task.sleep(for: .seconds(effect.seconds))
         }
         _ = try await engine.stopRecording()
         print("demo: \(files.map { $0.path(percentEncoded: false) })")

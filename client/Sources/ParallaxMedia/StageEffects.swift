@@ -19,8 +19,6 @@ final class StageEffects: @unchecked Sendable {
         var start: Double
         var strength: Double
         var seed: UInt64
-        /// When it was turned off, for one that stays on.
-        var released: Double?
     }
 
     private let lock = NSLock()
@@ -44,11 +42,6 @@ final class StageEffects: @unchecked Sendable {
         if effect == .confetti { confettiAhead.clear() }
     }
 
-    /// Eases out an effect that stays on.
-    func release(_ effect: StreamEffect, at time: Double = hostNow()) {
-        lock.withLock { if running[effect]?.released == nil { running[effect]?.released = time } }
-    }
-
     /// Everything off, now.
     func stop() {
         lock.withLock { running = [:] }
@@ -66,8 +59,7 @@ final class StageEffects: @unchecked Sendable {
             guard !running.isEmpty else { return nil }
             var frame = EffectFrame(focus: focus, caption: caption)
             for (effect, r) in running {
-                frame.playing[effect] = EffectFrame.Playing(time: time - r.start, strength: r.strength, seed: r.seed,
-                                                            releasedFor: r.released.map { time - $0 })
+                frame.playing[effect] = EffectFrame.Playing(time: time - r.start, strength: r.strength, seed: r.seed)
             }
             return frame
         }
@@ -87,10 +79,7 @@ final class StageEffects: @unchecked Sendable {
     }
 
     private func prune(at time: Double) {
-        running = running.filter { effect, r in
-            if let released = r.released { return time - released < EffectFrame.dramaticRelease }
-            return effect.seconds.map { time - r.start < $0 } ?? true
-        }
+        running = running.filter { effect, r in time - r.start < effect.seconds }
     }
 }
 
@@ -101,12 +90,9 @@ struct EffectFrame {
         var time: Double
         var strength: Double
         var seed: UInt64
-        /// Seconds since it was turned off, for one that stays on.
-        var releasedFor: Double?
     }
 
     static let punchAttack = 0.16
-    static let dramaticRelease = 0.6
 
     var playing: [StreamEffect: Playing] = [:]
     var focus = StageEffects.Focus()
@@ -130,7 +116,7 @@ struct EffectFrame {
     // MARK: Shake
 
     private func shake(_ image: CIImage, _ p: Playing, canvas: CGRect) -> CIImage {
-        let left = max(0, 1 - p.time / StreamEffect.shake.seconds!)
+        let left = max(0, 1 - p.time / StreamEffect.shake.seconds)
         let a = p.strength * left * left
         var random = SeededRandom(p.seed)
         func wave(_ hertz: Double) -> Double {
@@ -146,7 +132,7 @@ struct EffectFrame {
     // MARK: Punch-in
 
     private func punchIn(_ image: CIImage, _ p: Playing, canvas: CGRect) -> CIImage {
-        let end = StreamEffect.punchIn.seconds!, out = 0.3
+        let end = StreamEffect.punchIn.seconds, out = 0.3
         let amount: Double
         if p.time < Self.punchAttack {
             amount = Self.overshoot(p.time / Self.punchAttack)
@@ -164,9 +150,11 @@ struct EffectFrame {
     // MARK: Dramatic
 
     private func dramatic(_ image: CIImage, _ p: Playing, canvas: CGRect) -> CIImage {
-        let on = Self.ease(p.time / 1.0) * (1 - Self.ease((p.releasedFor ?? 0) / Self.dramaticRelease))
+        // All the way in as the last, long note lands.
+        let end = StreamEffect.dramatic.seconds, out = 0.45
+        let on = Self.ease(p.time / 0.54) * (1 - Self.ease((p.time - end + out) / out))
         let full = 1 + 0.3 * p.strength
-        var image = zoomed(image, by: 1 + (full - 1) * Self.ease(p.time / 7) * on, full: full, canvas: canvas)
+        var image = zoomed(image, by: 1 + (full - 1) * min(1, p.time / (end - out)) * on, full: full, canvas: canvas)
         let color = CIFilter.colorControls()
         color.inputImage = image
         color.saturation = Float(1 - on)
@@ -196,7 +184,7 @@ struct EffectFrame {
         var random = SeededRandom(p.seed &+ UInt64(step) &* 7919)
         // Every so often it catches its breath.
         if step > 0, Double.random(in: 0..<1, using: &random) < 0.2 { return image }
-        let left = 1 - 0.6 * p.time / StreamEffect.glitch.seconds!
+        let left = 1 - 0.6 * p.time / StreamEffect.glitch.seconds
         let split = canvas.width * 0.012 * p.strength * left * (Bool.random(using: &random) ? 1 : -1)
         // Red one way, blue the other. Only where things are moves, not how
         // bright they are, so it never flashes.
@@ -224,7 +212,7 @@ struct EffectFrame {
     // MARK: Freeze frame
 
     private func freeze(_ image: CIImage, photo: CIImage, _ p: Playing, canvas: CGRect) -> CIImage {
-        let end = StreamEffect.freezeFrame.seconds!, out = 0.35
+        let end = StreamEffect.freezeFrame.seconds, out = 0.35
         let settle = Self.overshoot(min(1, p.time / 0.4), by: 0.9)
         let on = min(1, max(0, settle))
         // The live picture carries on behind, blurred and dark.
@@ -390,7 +378,7 @@ struct Confetti: Sendable {
     }
 
     func pieces(at time: Double, aspect: Double) -> [Piece] {
-        let end = StreamEffect.confetti.seconds!
+        let end = StreamEffect.confetti.seconds
         // The air stops a piece quickly; then it drifts down.
         let drag = 1.7, gravity = 0.72
         return shots.compactMap { s in

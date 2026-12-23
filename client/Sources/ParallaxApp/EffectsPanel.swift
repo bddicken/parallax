@@ -74,7 +74,7 @@ private struct EffectButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(effect.seconds == nil ? "Stays on until you click it again" : "Click to play")
+        .help("Click to play")
         .accessibilityAddTraits(isPlaying ? .isSelected : [])
     }
 }

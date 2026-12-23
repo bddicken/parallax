@@ -270,7 +270,8 @@ public final class MediaEngine {
     /// quick as the rest.
     public func prepareEffects() {
         Task.detached(priority: .utility) {
-            _ = EffectSounds.samples(for: .shake)
+            _ = EffectSoundPlayer.samples(for: .dramatic)
+            _ = EffectSoundPlayer.samples(for: .shake)
             var blank: CVPixelBuffer?
             CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &blank)
             _ = FaceFinder.focus(in: blank, cameras: [CGRect(x: 0, y: 0, width: 1, height: 1)])
@@ -294,17 +295,11 @@ public final class MediaEngine {
             focus = await Task.detached(priority: .userInitiated) { FaceFinder.focus(in: frame.value, cameras: cameras) }.value
         }
         let caption = effect == .freezeFrame ? EffectFrame.captionImage(settings.freezeCaption) : nil
-        let samples = await Task.detached(priority: .userInitiated) { EffectSounds.samples(for: effect) }.value
-        // Turned off, stopped, or played again meanwhile.
+        let samples = await Task.detached(priority: .userInitiated) { EffectSoundPlayer.samples(for: effect) }.value
+        // Stopped, or played again meanwhile.
         guard !Task.isCancelled else { return }
         compositor.effects.start(effect, strength: settings.strength, focus: focus, caption: caption)
         mixer.effects.play(samples, gain: settings.gain)
-    }
-
-    /// Eases out an effect that stays on.
-    public func release(_ effect: StreamEffect) {
-        effectTasks[effect]?.cancel()
-        compositor.effects.release(effect)
     }
 
     /// Ends every effect and its sound right away.

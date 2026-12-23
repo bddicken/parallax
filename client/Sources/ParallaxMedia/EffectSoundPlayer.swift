@@ -1,4 +1,5 @@
 import Foundation
+import ParallaxCore
 
 /// Plays effect sounds into the mix. The mixer adds it to the stream,
 /// recording, and monitor alike.
@@ -15,6 +16,14 @@ final class EffectSoundPlayer: @unchecked Sendable {
     private static let fadeFrames = 960
     private let lock = NSLock()
     private var voices: [Voice] = []
+
+    private static let orchestra = OrchestraHit.samples()
+
+    /// `effect`'s sound, made the first time it's needed.
+    static func samples(for effect: StreamEffect) -> [Float] {
+        if effect == .dramatic, let orchestra { return orchestra }
+        return EffectSounds.samples(for: effect)
+    }
 
     func play(_ samples: [Float], gain: Float) {
         guard gain > 0, !samples.isEmpty else { return }

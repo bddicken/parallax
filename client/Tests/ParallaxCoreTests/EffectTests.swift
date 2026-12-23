@@ -9,11 +9,11 @@ import Testing
         #expect((0.5...4).contains(seconds))
         #expect(samples.allSatisfy { $0.isFinite })
         #expect((0.4...0.81).contains(samples.map(abs).max() ?? 0), "loud enough, without clipping")
-        // The loudest 100 ms of each is about as loud.
+        // The loudest 100 ms: none lost, none overpowering. The bomb is the loudest.
         let blocks = stride(from: 0, to: samples.count - 9600, by: 2400).map { start in
             (samples[start..<start + 9600].reduce(0) { $0 + $1 * $1 } / 9600).squareRoot()
         }
-        #expect((0.1...0.4).contains(blocks.max() ?? 0))
+        #expect((0.1...0.5).contains(blocks.max() ?? 0))
         #expect(abs(samples[0]) < 0.05 && abs(samples[samples.count - 1]) < 0.001, "no click at either end")
         let mean = samples.reduce(0, +) / Float(samples.count)
         #expect(abs(mean) < 0.02, "no DC offset")
@@ -22,8 +22,12 @@ import Testing
         #expect(first / 2 < 48000 / 10)
     }
 
-    @Test func onlyDramaticStaysOn() {
-        #expect(StreamEffect.allCases.filter { $0.seconds == nil } == [.dramatic])
+    @Test func everyEffectIsShort() {
+        #expect(StreamEffect.allCases.allSatisfy { (0.3...5).contains($0.seconds) })
+    }
+
+    @Test func theFreezeFrameHasNoCaptionUntilYouTypeOne() {
+        #expect(EffectsSettings().freezeCaption.isEmpty)
     }
 
     @Test func soundsOffIsSilent() {
