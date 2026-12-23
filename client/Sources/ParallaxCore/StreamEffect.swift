@@ -20,12 +20,12 @@ public enum StreamEffect: String, Codable, CaseIterable, Identifiable, Sendable 
     /// How long it runs.
     public var seconds: Double {
         switch self {
-        case .shake: 1.2
+        case .shake: 1.5
         case .punchIn: 2.2
         case .dramatic: 2.3
         case .glitch: 0.6
         case .freezeFrame: 4
-        case .confetti: 4.2
+        case .confetti: 5.5
         }
     }
 }

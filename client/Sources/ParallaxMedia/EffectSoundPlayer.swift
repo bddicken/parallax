@@ -1,5 +1,8 @@
-import Foundation
+import AVFoundation
+import OSLog
 import ParallaxCore
+
+private let log = Logger(subsystem: "com.bddicken.parallax", category: "effects")
 
 /// Plays effect sounds into the mix. The mixer adds it to the stream,
 /// recording, and monitor alike.
@@ -17,12 +20,32 @@ final class EffectSoundPlayer: @unchecked Sendable {
     private let lock = NSLock()
     private var voices: [Voice] = []
 
-    private static let orchestra = OrchestraHit.samples()
+    private static let sounds: [StreamEffect: [Float]] = Dictionary(uniqueKeysWithValues: StreamEffect.allCases.map {
+        ($0, EffectSounds.samples(for: $0) ?? recording($0) ?? [])
+    })
 
-    /// `effect`'s sound, made the first time it's needed.
-    static func samples(for effect: StreamEffect) -> [Float] {
-        if effect == .dramatic, let orchestra { return orchestra }
-        return EffectSounds.samples(for: effect)
+    /// `effect`'s sound: interleaved stereo at 48 kHz. They're all loaded
+    /// the first time any is needed.
+    static func samples(for effect: StreamEffect) -> [Float] { sounds[effect] ?? [] }
+
+    /// Mixed by scripts/make-effect-sounds.py.
+    private static func recording(_ effect: StreamEffect) -> [Float]? {
+        var folder = Bundle.main.resourceURL?.appending(path: "Sounds")
+        #if DEBUG
+        // Tests run outside the app.
+        if folder.map({ !FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }) ?? true {
+            folder = URL(filePath: #filePath).appending(path: "../../../Support/Sounds").standardized
+        }
+        #endif
+        guard let folder, let file = try? AVAudioFile(forReading: folder.appending(path: "\(effect.rawValue).m4a")),
+              file.processingFormat.sampleRate == 48000, file.processingFormat.channelCount == 2,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: buffer)) != nil, let channels = buffer.floatChannelData
+        else {
+            log.error("No sound for \(effect.rawValue, privacy: .public)")
+            return nil
+        }
+        return (0..<Int(buffer.frameLength) * 2).map { channels[$0 % 2][$0 / 2] }
     }
 
     func play(_ samples: [Float], gain: Float) {

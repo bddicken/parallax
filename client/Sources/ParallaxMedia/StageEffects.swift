@@ -152,7 +152,7 @@ struct EffectFrame {
     private func dramatic(_ image: CIImage, _ p: Playing, canvas: CGRect) -> CIImage {
         // All the way in as the last, long note lands.
         let end = StreamEffect.dramatic.seconds, out = 0.45
-        let on = Self.ease(p.time / 0.54) * (1 - Self.ease((p.time - end + out) / out))
+        let on = Self.ease(p.time / 0.6) * (1 - Self.ease((p.time - end + out) / out))
         let full = 1 + 0.3 * p.strength
         var image = zoomed(image, by: 1 + (full - 1) * min(1, p.time / (end - out)) * on, full: full, canvas: canvas)
         let color = CIFilter.colorControls()
@@ -337,77 +337,5 @@ enum FaceFinder {
         }
         let visible = camera.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         return .init(center: CGPoint(x: visible.midX, y: visible.minY + visible.height * 0.42), faceHeight: visible.height * 0.35)
-    }
-}
-
-/// Paper shot in from both sides, fluttering down. Where each piece is
-/// depends only on the time since it started.
-struct Confetti: Sendable {
-    struct Piece: Equatable {
-        /// In canvas heights: x from the middle, y from the bottom.
-        var x: Double, y: Double
-        var width: Double, height: Double
-        var angle: Double
-        /// 1 is face on, 0 edge on; negative shows the back.
-        var facing: Double
-        var color: Int
-        var alpha: Double
-    }
-
-    private struct Shot {
-        var side: Double, delay: Double, vx: Double, vy: Double, y: Double
-        var size: Double, spin: Double, phase: Double, turn: Double, sway: Double, color: Int
-    }
-
-    static let colors: [(CGFloat, CGFloat, CGFloat)] = [
-        (1, 0.27, 0.35), (1, 0.72, 0.15), (0.25, 0.82, 0.45), (0.2, 0.62, 1), (0.66, 0.4, 1), (1, 0.45, 0.75), (1, 1, 1),
-    ]
-    private let shots: [Shot]
-
-    init(seed: UInt64, strength: Double = 1) {
-        var random = SeededRandom(seed)
-        shots = (0..<Int(190 * strength)).map { i in
-            let angle = Double.random(in: 0.55...1.3, using: &random), speed = Double.random(in: 0.9...3.1, using: &random)
-            let side: Double = i.isMultiple(of: 2) ? -1 : 1
-            return Shot(side: side, delay: (side > 0 ? 0.07 : 0) + .random(in: 0...0.12, using: &random),
-                        vx: -side * cos(angle) * speed * 1.25, vy: sin(angle) * speed, y: .random(in: 0.12...0.24, using: &random),
-                        size: .random(in: 0.011...0.021, using: &random), spin: .random(in: 4...13, using: &random),
-                        phase: .random(in: 0..<(2 * .pi), using: &random), turn: .random(in: -4...4, using: &random),
-                        sway: .random(in: 0.01...0.035, using: &random), color: .random(in: 0..<Self.colors.count, using: &random))
-        }
-    }
-
-    func pieces(at time: Double, aspect: Double) -> [Piece] {
-        let end = StreamEffect.confetti.seconds
-        // The air stops a piece quickly; then it drifts down.
-        let drag = 1.7, gravity = 0.72
-        return shots.compactMap { s in
-            let t = time - s.delay
-            guard t > 0, time < end else { return nil }
-            let slowed = (1 - exp(-drag * t)) / drag
-            let x = s.side * (aspect / 2 + 0.02) + s.vx * slowed + s.sway * sin(t * 3 + s.phase) * min(1, t)
-            let y = s.y + (s.vy + gravity / drag) * slowed - gravity / drag * t
-            return Piece(x: x, y: y, width: s.size, height: s.size * 1.7, angle: s.phase + s.turn * t, facing: cos(s.spin * t + s.phase),
-                         color: s.color, alpha: min(1, (end - time) / 0.6))
-        }
-    }
-
-    func draw(at time: Double, size: CGSize) -> CIImage? {
-        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        else { return nil }
-        for p in pieces(at: time, aspect: size.width / size.height) {
-            let c = Self.colors[p.color], shade = 0.72 + 0.28 * p.facing
-            context.saveGState()
-            context.translateBy(x: size.width / 2 + p.x * size.height, y: p.y * size.height)
-            context.rotate(by: p.angle)
-            context.scaleBy(x: 1, y: max(0.12, abs(p.facing)))
-            context.setFillColor(CGColor(srgbRed: c.0 * shade, green: c.1 * shade, blue: c.2 * shade, alpha: p.alpha))
-            let w = p.width * size.height, h = p.height * size.height
-            context.fill(CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
-            context.restoreGState()
-        }
-        return context.makeImage().map { CIImage(cgImage: $0) }
     }
 }

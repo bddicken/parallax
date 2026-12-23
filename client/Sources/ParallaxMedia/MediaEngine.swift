@@ -270,7 +270,6 @@ public final class MediaEngine {
     /// quick as the rest.
     public func prepareEffects() {
         Task.detached(priority: .utility) {
-            _ = EffectSoundPlayer.samples(for: .dramatic)
             _ = EffectSoundPlayer.samples(for: .shake)
             var blank: CVPixelBuffer?
             CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32BGRA, nil, &blank)

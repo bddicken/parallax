@@ -39,6 +39,8 @@ cp "$BIN" "$APP/Contents/MacOS/Parallax"
 [[ -n "$SERVER" ]] && cp "$SERVER" "$APP/Contents/MacOS/parallax-server"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+mkdir "$APP/Contents/Resources/Sounds"
+cp Support/Sounds/*.m4a "$APP/Contents/Resources/Sounds/"
 # Unique build number, so each build is distinguishable (About box, crash logs).
 plutil -replace CFBundleVersion -string "$(date +%Y%m%d.%H%M%S)" "$APP/Contents/Info.plist"
 
