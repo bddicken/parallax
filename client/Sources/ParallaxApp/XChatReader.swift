@@ -20,6 +20,12 @@ final class XChatReader: NSObject {
     private var url: URL?
     /// Whether the page is receiving your broadcast's chat.
     private(set) var isConnected = false
+    /// Called when `state` may have changed.
+    var onStateChanged: ((State) -> Void)?
+
+    enum State {
+        case off, waiting, signedOut, reading
+    }
     private var urlObservation: NSKeyValueObservation?
     private var retryTask: Task<Void, Never>?
     /// Comments already passed on. X resends recent ones when the page loads.
@@ -29,6 +35,12 @@ final class XChatReader: NSObject {
     func show(_ url: URL) {
         start(url)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Shows the chat window without taking the keyboard from another one.
+    func popUp(_ url: URL) {
+        start(url)
+        window?.orderFront(nil)
     }
 
     /// Reads chat from `url` without showing the window, unless it's already open.
@@ -77,9 +89,14 @@ final class XChatReader: NSObject {
     }
 
     private func updateSubtitle() {
-        window?.subtitle = isConnected ? "Reading chat"
-            : isOnChatPage || webView?.url == nil ? "Waiting for the broadcast"
-            : "Sign in to X, then come back to the chat"
+        let state: State = url == nil ? .off : isConnected ? .reading : isOnChatPage || webView?.url == nil ? .waiting : .signedOut
+        window?.subtitle = switch state {
+        case .off: ""
+        case .reading: "Reading chat"
+        case .waiting: "Waiting for the broadcast"
+        case .signedOut: "Sign in to X, then come back to the chat"
+        }
+        onStateChanged?(state)
     }
 
     private func makeWebView() -> WKWebView {

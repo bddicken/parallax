@@ -123,6 +123,10 @@ final class AppModel {
             if stopped { Task { await self.stopRecording() } }
         }
         broadcast.onChatChanged = { [weak self] in self?.refreshChatOverlay() }
+        broadcast.onNewMessage = { [weak self] message in
+            let emoji = ChatEmoji.all(in: message.text)
+            if !emoji.isEmpty { self?.engine.stormEmoji(emoji) }
+        }
         broadcast.onStatusChanged = { [weak self] in
             guard let self else { return }
             resumeUplinkIfNeeded()
@@ -752,6 +756,7 @@ final class AppModel {
         if onX {
             let title = request.title ?? ""
             Task { await broadcast.goLiveOnX(title: title, thumbnailPath: settings.thumbnailPath) }
+            broadcast.popUpXChat()
         }
         if let path = settings.thumbnailPath, broadcast.includes(.youtube, in: destinationIDs) {
             await broadcast.setThumbnail(contentsOf: URL(filePath: path))
@@ -862,8 +867,26 @@ final class AppModel {
             updateItem(item.id, undo: on ? "Show Chat" : "Hide Chat") { $0.isVisible = on }
             selectedItemID = on ? item.id : (selectedItemID == item.id ? nil : selectedItemID)
         } else if on {
-            addVideoSource(kind: kind, name: kind == .chatFeed ? "Chat Feed" : "Featured Comment")
+            let name = switch kind {
+            case .chatFeed: "Chat Feed"
+            case .emojiStorm: "Emoji Storm"
+            default: "Featured Comment"
+            }
+            addVideoSource(kind: kind, name: name)
         }
+    }
+
+    /// Puts a chat message on the stream, big, in the live scene; or takes
+    /// it down if it's up.
+    func toggleFeatured(_ id: String) {
+        guard broadcast.featuredMessageID != id || !isOnScreen(.featuredChat) else { return broadcast.feature(nil) }
+        if !isOnScreen(.featuredChat) {
+            // Leave whatever's selected in the preview alone: this is a click in chat.
+            let selected = selectedItemID
+            setOnScreen(.featuredChat, true)
+            selectedItemID = selected
+        }
+        broadcast.feature(id)
     }
 
     /// Moves the chat feed to a preset spot, adding it first if needed.
@@ -881,7 +904,18 @@ final class AppModel {
     }
 
     private func overlayLine(_ message: ChatMessage) -> ChatOverlayLine {
-        ChatOverlayLine(id: message.id, author: message.author.displayName, text: message.text, accent: message.platform.accent)
+        ChatOverlayLine(id: message.id, author: message.author.displayName, text: message.text, logo: message.platform.logo)
+    }
+}
+
+extension Platform {
+    var logo: PlatformLogo {
+        switch self {
+        case .youtube: .youtube
+        case .x: .x
+        case .twitch: .twitch
+        case .custom: .other(accent)
+        }
     }
 }
 

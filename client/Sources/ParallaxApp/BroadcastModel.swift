@@ -25,8 +25,12 @@ final class BroadcastModel {
     var thumbnailProblem: String?
     /// Why Parallax couldn't start the X broadcast in Live Studio.
     var xGoLiveProblem: String?
+    private(set) var xChatState = XChatReader.State.off
 
     @ObservationIgnored var onChatChanged: (() -> Void)?
+    /// Called with each message as it's sent, but not older ones that
+    /// platforms repeat when chat reconnects.
+    @ObservationIgnored var onNewMessage: ((ChatMessage) -> Void)?
     @ObservationIgnored var onStatusChanged: (() -> Void)?
     /// The stream size and frame rate the server's slate was made for, on
     /// the current connection.
@@ -36,6 +40,7 @@ final class BroadcastModel {
     @ObservationIgnored private lazy var xChat: XChatReader = {
         let reader = XChatReader()
         reader.onMessage = { [weak self] in self?.receive($0) }
+        reader.onStateChanged = { [weak self] in self?.xChatState = $0 }
         return reader
     }()
     @ObservationIgnored private lazy var xLiveStudio = XLiveStudio()
@@ -137,6 +142,12 @@ final class BroadcastModel {
         Notifications.shared.post("X broadcast didn't end", "\(problem) Click to end it in Live Studio.") { [weak self] in
             self?.showXLiveStudio()
         }
+    }
+
+    /// Opens the X chat window as an X broadcast starts, so you can see it's
+    /// being read, or sign in.
+    func popUpXChat() {
+        if let xChatPage { xChat.popUp(xChatPage) }
     }
 
     /// Opens the X chat window, whose comments show up in `messages`.
@@ -335,8 +346,8 @@ final class BroadcastModel {
         connectionError = errors.isEmpty ? nil : errors.joined(separator: "\n")
     }
 
-    func toggleFeatured(_ id: String) {
-        featuredMessageID = featuredMessageID == id ? nil : id
+    func feature(_ id: String?) {
+        featuredMessageID = id
         onChatChanged?()
     }
 
@@ -383,6 +394,7 @@ final class BroadcastModel {
             messages.removeFirst(messages.count - Self.maxMessages)
         }
         onChatChanged?()
+        if abs(message.timestamp.timeIntervalSinceNow) < 30 { onNewMessage?(message) }
     }
 }
 

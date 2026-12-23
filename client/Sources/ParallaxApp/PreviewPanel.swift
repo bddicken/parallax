@@ -125,14 +125,14 @@ struct PreviewPanel: View {
             .onChanged { value in
                 focused = true
                 if drag == nil {
-                    drag = LayoutDrag(at: value.startLocation, canvas: size, items: model.programScene?.items ?? [],
+                    drag = LayoutDrag(at: value.startLocation, canvas: size, items: clickableItems,
                                       selectedID: model.selectedItemID, handleRadius: Self.handleHitRadius)
                     model.selectedItemID = drag?.itemID
                 }
                 guard let drag, value.translation != .zero else { return }
                 let flags = NSEvent.modifierFlags
                 // Chat reflows to any shape, so it resizes freely; Shift flips that.
-                let reflows = model.chatItem(.chatFeed)?.id == drag.itemID
+                let reflows = [.chatFeed, .featuredChat].contains { model.chatItem($0)?.id == drag.itemID }
                 let (frame, lines) = drag.frame(translation: value.translation, canvas: size,
                                                 keepAspect: flags.contains(.shift) == reflows, snapping: !flags.contains(.command))
                 guides = lines
@@ -145,9 +145,12 @@ struct PreviewPanel: View {
             }
     }
 
+    private var clickableItems: [SceneItem] {
+        (model.programScene?.items ?? []).filter { model.profile.videoSource($0.sourceID)?.kind.isClickThrough != true }
+    }
+
     private func updateCursor(at location: CGPoint, size: CGSize) {
         guard drag == nil else { return }
-        let items = model.programScene?.items ?? []
         if let item = model.selectedItem, item.isVisible,
            let corner = LayoutDrag.corner(at: location, of: item.frame, canvas: size, radius: Self.handleHitRadius) {
             let position: NSCursor.FrameResizePosition = switch corner {
@@ -157,7 +160,7 @@ struct PreviewPanel: View {
             case .bottomRight: .bottomRight
             }
             NSCursor.frameResize(position: position, directions: .all).set()
-        } else if LayoutDrag.item(at: location, canvas: size, items: items) != nil {
+        } else if LayoutDrag.item(at: location, canvas: size, items: clickableItems) != nil {
             NSCursor.openHand.set()
         } else {
             NSCursor.arrow.set()

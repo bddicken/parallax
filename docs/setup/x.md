@@ -51,9 +51,9 @@ The default stream settings (1080p, 6 Mbps, 2 s keyframes) meet X's limits.
 
 ## Chat
 
-In the Chat panel, click the pop-out button › **Read X Chat in Parallax…**. A window opens with X's chat page. Sign in to X there the first time; Parallax remembers it. X comments then show up in the Chat panel along with Twitch and YouTube, and you can put them on stream the same way.
+When you go live with X selected, Parallax opens X's chat page in an **X Chat** window and starts reading it. To open it at any other time, click **Read X Chat** in the Chat panel; the line beside it says whether chat is coming in. Sign in to X there the first time; Parallax remembers it. X comments then show up in the Chat panel along with Twitch and YouTube, and you can put them on stream the same way.
 
 - You can close the window. Parallax keeps reading chat until you quit.
-- Open it before or after you go live. Until your broadcast starts, the window says "Waiting for the broadcast" and checks every 30 seconds.
+- Until your broadcast starts, the window says "Waiting for the broadcast" and checks every 30 seconds.
 - Replies from Parallax's chat box go to X too (pick **X** or **All** next to the box). Parallax types them into the X Chat window and clicks Send, so they post as you.
 - This depends on how X's page is built, so it can break when X changes it.

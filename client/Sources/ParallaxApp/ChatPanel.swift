@@ -43,10 +43,14 @@ struct ChatPanel: View {
             Divider()
             OnStreamBar()
             Divider()
+            if broadcast.destinations.contains(where: { $0.platform == .x }) {
+                XChatBar()
+                Divider()
+            }
             ScrollViewReader { proxy in
                 List(broadcast.messages) { message in
-                    ChatRow(message: message, isFeatured: message.id == broadcast.featuredMessageID, textSize: textSize) {
-                        broadcast.toggleFeatured(message.id)
+                    ChatRow(message: message, isFeatured: message.id == broadcast.featuredMessageID && model.isOnScreen(.featuredChat), textSize: textSize) {
+                        model.toggleFeatured(message.id)
                     }
                     .id(message.id)
                 }
@@ -147,9 +151,6 @@ private struct PopOutChatMenu: View {
 
     var body: some View {
         Menu {
-            if broadcast.xChatPage != nil {
-                Button("Read X Chat in Parallax…", action: broadcast.showXChat)
-            }
             Section("Open Chats In") {
                 ForEach(BrowserWindows.browsers()) { browser in
                     Button {
@@ -168,15 +169,55 @@ private struct PopOutChatMenu: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(broadcast.chatPages.isEmpty && broadcast.xChatPage == nil)
+        .disabled(broadcast.chatPages.isEmpty)
         .help(broadcast.chatPages.isEmpty
               ? "Pop out each platform's chat in your browser. Twitch works once connected, YouTube once you go live there, and X once the server has X_USERNAME."
-              : "Pop out each platform's chat in a browser you pick, or read X chat in Parallax.")
+              : "Pop out each platform's chat in a browser you pick.")
+    }
+}
+
+/// Whether X chat is coming in, and the button to turn it on. Twitch and
+/// YouTube chat need neither: they come through the server.
+private struct XChatBar: View {
+    @Environment(AppModel.self) private var model
+
+    private var broadcast: BroadcastModel { model.broadcast }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            PlatformBadge(platform: .x)
+            Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+            if broadcast.xChatState == .off {
+                Button("Read X Chat", action: broadcast.showXChat)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(broadcast.xChatPage == nil)
+                    .help(broadcast.xChatPage == nil
+                          ? "Add your X username in Settings › Server first, so Parallax can find your chat."
+                          : "Bring X comments into this chat. Opens X's chat page in a window; you can close it and chat keeps coming.")
+            } else {
+                Button(broadcast.xChatState == .signedOut ? "Sign In…" : "Show Window", action: broadcast.showXChat)
+                    .help("Show the window Parallax reads X chat from.")
+            }
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    private var status: String {
+        switch broadcast.xChatState {
+        case .off: broadcast.xChatPage == nil ? "No X username set" : "X chat is off"
+        case .waiting: "Waiting for your X broadcast"
+        case .signedOut: "Signed out of X"
+        case .reading: "Reading X chat"
+        }
     }
 }
 
 /// Puts chat on the stream in the live scene: the recent-messages feed and
-/// the starred comment. Fine-tune by dragging it in the preview.
+/// the message you clicked, and emoji storms. Fine-tune by dragging in the
+/// preview.
 private struct OnStreamBar: View {
     @Environment(AppModel.self) private var model
 
@@ -186,10 +227,10 @@ private struct OnStreamBar: View {
         HStack(spacing: 6) {
             Text("On stream").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            toggle(.chatFeed, "Chat", systemImage: "bubble.left.and.bubble.right.fill",
-                   help: "Show recent chat on the stream in this scene. Drag it in the preview to move it, or drag a corner to resize.")
-            toggle(.featuredChat, "Featured", systemImage: "star.fill",
-                   help: "Show the comment you star on the stream in this scene.")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { toggles }.fixedSize()
+                HStack(spacing: 6) { toggles }.labelStyle(.iconOnly)
+            }
             Menu {
                 Section("Place Chat") {
                     ForEach(ChatPlacement.allCases) { p in
@@ -216,6 +257,15 @@ private struct OnStreamBar: View {
         .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder private var toggles: some View {
+        toggle(.chatFeed, "Chat", systemImage: "bubble.left.and.bubble.right.fill",
+               help: "Show recent chat on the stream in this scene. Drag it in the preview to move it, or drag a corner to resize.")
+        toggle(.featuredChat, "Featured", systemImage: "star.fill",
+               help: "Show the message you click below, big, on the stream in this scene.")
+        toggle(.emojiStorm, "Emoji", systemImage: "flame.fill",
+               help: "When someone sends an emoji, fly a storm of it up the stream in this scene.")
     }
 
     private func setTextSize(_ size: ChatTextSize) {
@@ -252,19 +302,26 @@ private struct ChatRow: View {
                     }
                     .font(.system(size: textSize - 2))
                 }
-                Text(message.text).font(.system(size: textSize)).textSelection(.enabled)
+                Text(message.text).font(.system(size: textSize))
             }
             Spacer(minLength: 0)
-            Button(action: toggleFeatured) {
-                Image(systemName: isFeatured ? "star.fill" : "star")
-                    .foregroundStyle(isFeatured ? .yellow : .secondary)
-            }
-            .buttonStyle(.borderless)
-            .opacity(hovering || isFeatured ? 1 : 0)
-            .help(isFeatured ? "Remove from screen" : "Show on screen (turn on Featured above)")
+            Image(systemName: isFeatured ? "star.fill" : "star")
+                .foregroundStyle(isFeatured ? .yellow : .secondary)
+                .opacity(hovering || isFeatured ? 1 : 0)
         }
         .padding(.vertical, 3)
-        .listRowBackground(isFeatured ? Color.yellow.opacity(0.12) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggleFeatured)
+        .help(isFeatured ? "Click to take it off the stream" : "Click to show it big on the stream")
+        .accessibilityAction(named: isFeatured ? "Take off the stream" : "Show on the stream", toggleFeatured)
+        .contextMenu {
+            Button(isFeatured ? "Take Off the Stream" : "Show on the Stream", action: toggleFeatured)
+            Button("Copy Message") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(message.text, forType: .string)
+            }
+        }
+        .listRowBackground(isFeatured ? Color.yellow.opacity(0.12) : hovering ? Color.primary.opacity(0.05) : Color.clear)
         .onHover { hovering = $0 }
     }
 }

@@ -43,7 +43,10 @@ public final class MediaEngine {
     private var feedScale: CGFloat = 1
     private var chatTextSize = ChatTextSize.small
     private var feedLayers = ChatOverlayRenderer.feedLayers([], arriving: 0)
+    private var featuredLine: ChatOverlayLine?
     private var featuredImage: CIImage?
+    private var featuredSize = ChatOverlayRenderer.bannerSize
+    private var featuredScale: CGFloat = 1
     private var scenes: [StudioScene] = []
     private var programID: UUID?
 
@@ -68,9 +71,9 @@ public final class MediaEngine {
         for (id, running) in videoSources {
             // Screens capture at the canvas rate and size; cameras pick 4K or 1080p from it.
             let isCamera = if case .camera = running.kind { true } else { false }
-            // The countdown and starting-soon screens are drawn at the canvas size.
-            let drawnAtCanvasSize = switch running.kind { case .countdown, .startingSoon: true; default: false }
-            let needsRestart = (fpsChanged && running.kind.isScreen) || (sizeChanged && (running.kind.isScreen || isCamera || drawnAtCanvasSize))
+            // The countdown, starting-soon screen, and emoji storm are drawn at the canvas size.
+            let drawnAtCanvasSize = switch running.kind { case .countdown, .startingSoon, .emojiStorm: true; default: false }
+            let needsRestart = (fpsChanged && (running.kind.isScreen || running.kind == .emojiStorm)) || (sizeChanged && (running.kind.isScreen || isCamera || drawnAtCanvasSize))
             if wantedVideo[id]?.kind != running.kind || needsRestart {
                 registry[id]?.stop()
                 registry[id] = nil
@@ -105,7 +108,7 @@ public final class MediaEngine {
                           notRecorded: Set(profile.videoSources.filter { !$0.isInRecording }.map(\.id)))
         scenes = profile.scenes
         chatTextSize = profile.chatTextSize
-        resizeChatFeed()
+        resizeChat()
         applyMonitor(profile.monitor)
     }
 
@@ -160,7 +163,7 @@ public final class MediaEngine {
     public func setProgram(_ sceneID: UUID?, transition: TransitionSettings) {
         compositor.setProgram(sceneID, transition: transition)
         programID = sceneID
-        resizeChatFeed()
+        resizeChat()
     }
 
     /// Pixel size of a source's current image, if it has produced one.
@@ -191,48 +194,70 @@ public final class MediaEngine {
         } else {
             arriving = feedLines.isEmpty ? feed.count : 0
         }
-        featuredImage = featured.map(ChatOverlayRenderer.banner)
+        if featured != featuredLine {
+            featuredLine = featured
+            showFeatured(animated: true)
+        }
         // Leave the feed alone (it may be mid-slide) if only the featured
         // message changed.
-        guard feed != feedLines else { return pushChatImages(feed: false) }
+        guard feed != feedLines else { return }
         feedLines = feed
         feedLayers = renderFeed(arriving: arriving)
-        pushChatImages(animated: arriving > 0)
+        showFeed(animated: arriving > 0)
     }
 
-    /// Draws the feed at its box's pixel size in the live scene, so resizing
-    /// the box reflows messages instead of scaling the text. Text scales with
-    /// the canvas and the chosen text size.
-    private func resizeChatFeed() {
-        let size = chatFeedBoxSize() ?? feedSize
-        let scale = CGFloat(Double(max(canvas.height, 1)) / 1080 * chatTextSize.scale)
+    /// Draws the feed and featured message at their boxes' pixel sizes in the
+    /// live scene, so resizing a box reflows its text instead of stretching
+    /// it. Feed text scales with the canvas and the chosen text size; the
+    /// featured message's grows to fill its box.
+    private func resizeChat() {
+        let canvasScale = CGFloat(max(canvas.height, 1)) / 1080
+        let featured = boxSize(of: .featuredChat) ?? featuredSize
+        if featured != featuredSize || canvasScale != featuredScale {
+            featuredSize = featured
+            featuredScale = canvasScale
+            showFeatured(animated: false)
+        }
+        let size = boxSize(of: .chatFeed) ?? feedSize
+        let scale = canvasScale * chatTextSize.scale
         guard size != feedSize || scale != feedScale else { return }
         feedSize = size
         feedScale = scale
         feedLayers = renderFeed(arriving: 0)
-        pushChatImages()
+        showFeed(animated: false)
     }
 
-    private func chatFeedBoxSize() -> CGSize? {
+    /// The pixel size of the live scene's box for a chat overlay.
+    private func boxSize(of kind: VideoSourceKind) -> CGSize? {
         guard canvas.width > 0, canvas.height > 0,
               let scene = scenes.first(where: { $0.id == programID }) else { return nil }
-        let feedIDs = Set(videoSources.values.filter { $0.kind == .chatFeed }.map(\.id))
-        guard let item = scene.items.last(where: { feedIDs.contains($0.sourceID) }) else { return nil }
+        let ids = Set(videoSources.values.filter { $0.kind == kind }.map(\.id))
+        guard let item = scene.items.last(where: { ids.contains($0.sourceID) }) else { return nil }
         let rect = item.frame.denormalized(in: CGSize(width: canvas.width, height: canvas.height))
-        return CGSize(width: rect.width.rounded(), height: rect.height.rounded())
+        return CGSize(width: max(1, rect.width.rounded()), height: max(1, rect.height.rounded()))
     }
 
     private func renderFeed(arriving: Int) -> ChatFeedLayers {
         ChatOverlayRenderer.feedLayers(feedLines, arriving: arriving, size: feedSize, scale: feedScale)
     }
 
-    private func pushChatImages(feed: Bool = true, animated: Bool = false) {
-        for (id, source) in videoSources {
-            switch source.kind {
-            case .chatFeed where feed: (registry[id] as? ChatFeedNode)?.show(feedLayers, animated: animated)
-            case .featuredChat: (registry[id] as? StaticImageNode)?.setImage(featuredImage)
-            default: break
-            }
+    private func showFeed(animated: Bool) {
+        for (id, source) in videoSources where source.kind == .chatFeed {
+            (registry[id] as? ChatFeedNode)?.show(feedLayers, animated: animated)
+        }
+    }
+
+    private func showFeatured(animated: Bool) {
+        featuredImage = featuredLine.map { ChatOverlayRenderer.banner($0, size: featuredSize, scale: featuredScale) }
+        for (id, source) in videoSources where source.kind == .featuredChat {
+            (registry[id] as? FeaturedChatNode)?.show(featuredImage, animated: animated)
+        }
+    }
+
+    /// Flies `emoji` up the screen, wherever the emoji storm is in the scene.
+    public func stormEmoji(_ emoji: [String]) {
+        for (id, source) in videoSources where source.kind == .emojiStorm {
+            (registry[id] as? EmojiStormNode)?.storm(emoji)
         }
     }
 
@@ -435,7 +460,9 @@ public final class MediaEngine {
         case .chatFeed:
             return ChatFeedNode(feedLayers)
         case .featuredChat:
-            return StaticImageNode(image: featuredImage)
+            return FeaturedChatNode(image: featuredImage)
+        case .emojiStorm:
+            return EmojiStormNode(size: canvasSize, fps: captureFPS)
         case .countdown(let settings):
             return CountdownNode(settings: settings, size: canvasSize)
         case .startingSoon(let settings):

@@ -109,6 +109,7 @@ extension VideoSourceKind {
         case .featuredChat: "text.bubble.fill"
         case .countdown: "timer"
         case .startingSoon: "sparkles.tv"
+        case .emojiStorm: "flame.fill"
         }
     }
 }
