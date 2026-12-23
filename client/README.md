@@ -7,7 +7,11 @@ scripts/test.sh                     # unit + recording integration tests
 
 What works now:
 
-- **Sources**: cameras, displays, individual windows, images, solid colors, chat feed overlay, featured-comment banner.
+- **Sources**: cameras, displays, individual windows, images, solid colors, chat feed overlay, featured-comment banner, emoji storm.
+- **Chat on the stream** (the **On stream** buttons in the chat panel):
+  - **Chat**: a compact feed with each message's platform logo. New messages slide in and push the oldest up until they fade out at the top.
+  - **Featured**: click a message in the chat panel to show it big on the stream (this turns Featured on in the scene if it's off). It fills its box, so drag the box's corners in the preview to any size and shape, and the text grows or shrinks to fit. Click it again to take it down, or another to replace it. Right-click a message to copy it.
+  - **Emoji**: when someone sends an emoji, 20 of it fly up the stream and burst. Up to three different emoji share a storm, and at most four storms run at once. Only new messages count, not ones a platform repeats when chat reconnects. Clicks in the preview pass through it.
 - **Scenes**: add blank or from a layout (Camera, Screen, Screen + Camera in any corner, Side by Side). Remove with −, rename by double-clicking, duplicate, drag to reorder, and switch with ⌘1–9 using a cut or fade. Sources are shared across scenes.
 - **Layout editing** in the preview:
   - Click or drag any source. Drag a corner handle to resize (aspect kept; Shift for free resize).

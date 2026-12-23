@@ -333,14 +333,16 @@ final class StaticImageNode: VideoSourceNode, @unchecked Sendable {
     func setImage(_ image: CIImage?) { lock.withLock { current = image } }
 }
 
-/// The chat feed: new messages slide in from the bottom as the others move
-/// up to make room.
+/// The chat feed: new messages slide in from the bottom, pushing the others
+/// up until they fade out at the top.
 final class ChatFeedNode: VideoSourceNode, @unchecked Sendable {
-    static let slideSeconds = 0.35
+    static let slideSeconds = 0.5
     private let lock = NSLock()
     private var layers: ChatFeedLayers
-    /// Host time the latest messages started sliding in.
-    private var arrivedAt = -Double.infinity
+    /// Host time the latest slide started, and how far below its resting
+    /// place the feed was then.
+    private var slideStart = -Double.infinity
+    private var slideFrom: CGFloat = 0
 
     init(_ layers: ChatFeedLayers) {
         self.layers = layers
@@ -349,15 +351,76 @@ final class ChatFeedNode: VideoSourceNode, @unchecked Sendable {
     func start() {}
     func stop() {}
 
-    func show(_ layers: ChatFeedLayers, animated: Bool) {
+    func show(_ layers: ChatFeedLayers, animated: Bool, at time: Double = hostNow()) {
         lock.withLock {
+            // Messages that come in mid-slide add to it, so it never jumps.
+            slideFrom = animated ? layers.shift + min(offset(at: time), layers.headroom) : 0
+            slideStart = animated ? time : -.infinity
             self.layers = layers
-            arrivedAt = animated ? hostNow() : -.infinity
         }
     }
 
     func image(at time: Double) -> CIImage? {
-        let (layers, arrivedAt) = lock.withLock { (self.layers, self.arrivedAt) }
-        return layers.frame(progress: (time - arrivedAt) / Self.slideSeconds)
+        let (layers, offset) = lock.withLock { (self.layers, self.offset(at: time)) }
+        return layers.frame(offset: offset)
+    }
+
+    private func offset(at time: Double) -> CGFloat {
+        let left = 1 - min(1, max(0, (time - slideStart) / Self.slideSeconds))
+        return slideFrom * CGFloat(left * left * left)
+    }
+}
+
+/// The featured message: rises into place, and fades out when it's taken
+/// down or replaced.
+final class FeaturedChatNode: VideoSourceNode, @unchecked Sendable {
+    static let seconds = 0.35
+    private let lock = NSLock()
+    private var current: CIImage?
+    private var previous: CIImage?
+    private var changedAt = -Double.infinity
+
+    init(image: CIImage?) {
+        current = image
+    }
+
+    func start() {}
+    func stop() {}
+
+    func show(_ image: CIImage?, animated: Bool, at time: Double = hostNow()) {
+        lock.withLock {
+            previous = animated ? current : nil
+            changedAt = animated ? time : -.infinity
+            current = image
+        }
+    }
+
+    func image(at time: Double) -> CIImage? {
+        let (current, previous, changedAt) = lock.withLock { (self.current, self.previous, self.changedAt) }
+        let t = min(1, max(0, (time - changedAt) / Self.seconds))
+        guard t < 1 else { return current }
+        guard let extent = (current ?? previous)?.extent else { return nil }
+        // Keeps the frame its full size, so nothing is scaled or moved.
+        var image = CIImage(color: .clear).cropped(to: extent)
+        if let previous { image = previous.faded(1 - t).composited(over: image) }
+        if let current {
+            let left = CGFloat(pow(1 - t, 3))
+            image = current.faded(t).transformed(by: CGAffineTransform(translationX: 0, y: -extent.height * 0.4 * left))
+                .composited(over: image)
+        }
+        return image.cropped(to: extent)
+    }
+}
+
+extension CIImage {
+    /// The image at `alpha` of its opacity.
+    func faded(_ alpha: Double) -> CIImage {
+        let a = CGFloat(alpha)
+        return applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: 1, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: 1, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: 1, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: a),
+        ])
     }
 }

@@ -105,8 +105,11 @@ struct AddSourceSheet: View {
             row("Chat Feed", systemImage: "bubble.left.and.bubble.right.fill", detail: "Recent messages from every platform") {
                 add(.chatFeed, "Chat Feed")
             }
-            row("Featured Comment", systemImage: "text.bubble.fill", detail: "The comment you star in the chat panel") {
+            row("Featured Comment", systemImage: "text.bubble.fill", detail: "The message you click in the chat panel, big") {
                 add(.featuredChat, "Featured Comment")
+            }
+            row("Emoji Storm", systemImage: "flame.fill", detail: "Emoji in chat fly up the screen and burst") {
+                add(.emojiStorm, "Emoji Storm")
             }
             row("Countdown", systemImage: "timer", detail: "“Stream starting soon” with a timer") {
                 add(.countdown(CountdownSettings()), "Countdown")

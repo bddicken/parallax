@@ -121,6 +121,7 @@ public actor MockBroadcastService: BroadcastService {
         "hello from the chat 👋", "what mic are you using?", "audio is a bit quiet", "can you zoom in on the code?",
         "great stream!", "first time here, love it", "is this recorded?", "what's the latency like on this setup?",
         "Swift or Rust for the server?", "that transition was smooth",
+        "🔥🔥🔥", "this is so good 😂", "shipped it 🚀🎉", "❤️ from Brazil",
     ]
 
     private static func randomMessage() -> ChatMessage {

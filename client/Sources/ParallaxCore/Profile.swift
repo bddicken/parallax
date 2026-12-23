@@ -35,6 +35,14 @@ public enum VideoSourceKind: Codable, Hashable, Sendable {
     case countdown(CountdownSettings)
     /// A "Starting soon" screen with no timer that blurs or fogs the scene beneath it.
     case startingSoon(StartingSoonSettings)
+    /// Emoji from chat flying up the screen and bursting. Empty otherwise.
+    case emojiStorm
+}
+
+extension VideoSourceKind {
+    /// Covers the scene but is usually empty, so clicks in the preview go to
+    /// what's beneath it.
+    public var isClickThrough: Bool { self == .emojiStorm }
 }
 
 extension VideoSourceKind {
