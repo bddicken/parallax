@@ -4,6 +4,7 @@ import CoreMedia
 import Foundation
 import Metal
 import ParallaxCore
+import simd
 import Testing
 @testable import ParallaxMedia
 
@@ -109,13 +110,21 @@ import Testing
     }
 
     @Test func confettiCrossesTheCanvasAndFades() {
-        let confetti = Confetti(seed: 2)
-        #expect(confetti.pieces(at: 0, aspect: 16.0 / 9).isEmpty)
-        let up = confetti.pieces(at: 0.8, aspect: 16.0 / 9)
-        #expect(up.count > 150)
-        #expect(up.contains { abs($0.x) < 0.2 } && up.contains { $0.y > 0.6 })
-        #expect(up.count { $0.x < 0 } > 40 && up.count { $0.x > 0 } > 40)
-        #expect(confetti.pieces(at: 4.19, aspect: 16.0 / 9).allSatisfy { $0.alpha < 0.05 })
+        let confetti = Confetti(seed: 2), aspect = 16.0 / 9
+        #expect(confetti.pieces(at: 0, aspect: aspect).isEmpty)
+        let up = confetti.pieces(at: 0.8, aspect: aspect)
+        #expect(up.count > 300)
+        #expect(up.contains { abs($0.center.x) < 0.2 } && up.contains { $0.center.y > 0.6 })
+        #expect(up.count { $0.center.x < 0 } > 100 && up.count { $0.center.x > 0 } > 100)
+        // It's thrown fast, and drifts down slowly.
+        func speed(_ pieces: [Confetti.Piece]) -> Double { pieces.reduce(0) { $0 + simd_length($1.smear) } / Double(pieces.count) }
+        #expect(speed(confetti.pieces(at: 0.12, aspect: aspect)) > speed(confetti.pieces(at: 2, aspect: aspect)) * 6)
+        let end = StreamEffect.confetti.seconds
+        #expect(confetti.pieces(at: end - 0.01, aspect: aspect).allSatisfy { $0.alpha < 0.05 })
+        #expect(confetti.pieces(at: end, aspect: aspect).isEmpty)
+        // Fits a tall canvas too.
+        let tall = confetti.pieces(at: 0.8, aspect: 9.0 / 16)
+        #expect(tall.count > 250 && tall.contains { abs($0.center.x) < 0.1 })
     }
 
     // MARK: In the pipeline
@@ -191,17 +200,34 @@ import Testing
         #expect(zip(audio.dropFirst(960), audio.dropFirst(962)).allSatisfy { abs($0 - $1) < 0.01 }, "fades, doesn't click")
     }
 
-    /// Dramatic is played by macOS's orchestra, not the stand-in.
-    @Test func dramaticHasARealOrchestra() throws {
-        let samples = try #require(OrchestraHit.samples())
-        #expect(samples.allSatisfy { $0.isFinite && abs($0) <= 0.81 })
-        #expect(EffectSoundPlayer.samples(for: .dramatic).count == samples.count)
+    @Test(arguments: StreamEffect.allCases) func everyEffectHasACleanSound(_ effect: StreamEffect) throws {
+        let samples = EffectSoundPlayer.samples(for: effect)
+        let seconds = Double(samples.count / 2) / 48000
+        #expect((0.5...5).contains(seconds))
+        #expect(samples.allSatisfy { $0.isFinite })
+        #expect((0.4...0.95).contains(samples.map(abs).max() ?? 0), "loud enough, without clipping")
+        // The loudest 100 ms: none lost, none overpowering. The bomb is the loudest.
+        let blocks = stride(from: 0, to: samples.count - 9600, by: 2400).map { start in
+            (samples[start..<start + 9600].reduce(0) { $0 + $1 * $1 } / 9600).squareRoot()
+        }
+        #expect((0.1...0.6).contains(blocks.max() ?? 0))
+        #expect(abs(samples[0]) < 0.05 && abs(samples[samples.count - 1]) < 0.001, "no click at either end")
+        let mean = samples.reduce(0, +) / Float(samples.count)
+        #expect(abs(mean) < 0.02, "no DC offset")
+        // Starts right away, in time with the picture.
+        let first = try #require(samples.firstIndex { abs($0) > 0.1 })
+        #expect(first / 2 < 48000 / 10)
+    }
+
+    @Test func theOrchestraHoldsItsLastNote() {
+        let samples = EffectSoundPlayer.samples(for: .dramatic)
         func loudness(_ from: Double, _ to: Double) -> Float {
             let part = samples[Int(from * 48000) * 2..<Int(to * 48000) * 2]
             return (part.reduce(0) { $0 + $1 * $1 } / Float(part.count)).squareRoot()
         }
-        #expect(loudness(0.54, 1.0) > 0.08, "the long note")
-        #expect(loudness(3.3, 3.4) < loudness(0.54, 1.0) / 4, "dies away")
+        #expect(loudness(0.6, 0.9) > loudness(0, 0.3), "the third hit is the big one")
+        #expect(loudness(1.8, 2.2) > 0.1, "held while the picture is")
+        #expect(loudness(4, 4.3) < loudness(1.8, 2.2) / 10, "dies away")
     }
 
     // MARK: To look at and listen to
@@ -223,7 +249,7 @@ import Testing
         print("focus: \(focus), whole frame: \(FaceFinder.focus(in: buffer, cameras: [CGRect(x: 0, y: 0, width: 1, height: 1)]))")
         let caption = EffectFrame.captionImage("Ship it")
         for (effect, times) in [(StreamEffect.shake, [0.05, 0.15]), (.punchIn, [0.08, 0.8]), (.dramatic, [0.3, 1.5]), (.glitch, [0.03, 0.4]),
-                                (.freezeFrame, [0.06, 2]), (.confetti, [0.4, 1.5])] {
+                                (.freezeFrame, [0.06, 2]), (.confetti, [0.05, 0.15, 0.5, 1.2, 2.5, 4])] {
             for time in times {
                 let effects = StageEffects()
                 effects.start(effect, strength: 1, focus: focus, caption: caption, at: 0, seed: 12)
